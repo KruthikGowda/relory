@@ -1,0 +1,17 @@
+{
+  "name": "@relory/pi",
+  "version": "0.1.9",
+  "private": true,
+  "description": "Native Relory memory for Pi",
+  "engines": {
+    "node": ">=22"
+  },
+  "pi": {
+    "extensions": [
+      "./plugins/relory/scripts/pi.mjs"
+    ],
+    "skills": [],
+    "prompts": [],
+    "themes": []
+  }
+}

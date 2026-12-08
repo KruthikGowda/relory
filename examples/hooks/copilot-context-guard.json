@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "type": "command",
+        "command": "node /absolute/path/to/copilot-context-guard.mjs copilot",
+        "timeoutSec": 10
+      }
+    ]
+  }
+}

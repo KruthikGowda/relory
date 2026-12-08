@@ -1,0 +1,20 @@
+{
+  "name": "relory-team-native",
+  "interface": {
+    "displayName": "Relory native integrations"
+  },
+  "plugins": [
+    {
+      "name": "relory",
+      "source": {
+        "source": "local",
+        "path": "./plugins/relory"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

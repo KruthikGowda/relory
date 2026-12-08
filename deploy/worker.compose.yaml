@@ -1,0 +1,48 @@
+services:
+  context-worker:
+    image: ${CONTEXT_IMAGE:?Set the reviewed, digest-pinned context platform image}
+    command: ['node', 'dist/apps/worker/src/main.js']
+    user: '1000:1000'
+    restart: on-failure
+    stop_grace_period: 30s
+    init: true
+    ulimits:
+      core:
+        soft: 0
+        hard: 0
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      NODE_ENV: production
+      WORKER_DATABASE_URL_FILE: /run/context-secrets/worker-database-url
+      WORKER_PROJECT_ID: ${WORKER_PROJECT_ID:?Set the bound project UUID}
+      GITLAB_API_URL: ${GITLAB_API_URL:?Set the HTTPS GitLab API URL}
+      CONTEXT_API_URL: ${CONTEXT_API_URL:?Set the HTTPS context API URL}
+      WORKER_CONTEXT_CREDENTIAL_FILE: /run/context-secrets/context-worker.json
+      PROVIDER_CREDENTIAL_KEY_FILE: /run/context-secrets/provider-encryption-key
+      WORKER_CONCURRENCY: '1'
+      DB_TLS: 'true'
+      DB_CA_FILE: /run/context-secrets/database-ca.pem
+      ORG_SECRET_PREFIXES: ${ORG_SECRET_PREFIXES:-}
+    volumes:
+      - type: bind
+        source: ${WORKER_SECRET_DIR:?Set a private host directory owned by UID/GID 1000}
+        target: /run/context-secrets
+        read_only: true
+    networks:
+      - context-private
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+
+networks:
+  context-private:
+    external: true
+    name: ${CONTEXT_PRIVATE_NETWORK:-context-private}

@@ -1,0 +1,10 @@
+.git
+.env
+.env.*
+.local
+node_modules
+dist
+dist-migrator
+coverage
+tests
+*.log

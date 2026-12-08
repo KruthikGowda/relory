@@ -1,0 +1,2506 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Relory API",
+    "version": "0.1.0",
+    "description": "First implementation slice. Zod schemas are authoritative. Unknown inputs are rejected. Proposal updates require both record_id and expected_version."
+  },
+  "paths": {
+    "/v1/projects/{project}/context_hook": {
+      "post": {
+        "operationId": "context_hook",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "event": {
+                    "type": "string",
+                    "enum": [
+                      "prompt",
+                      "before_edit",
+                      "stop"
+                    ]
+                  },
+                  "harness": {
+                    "type": "string",
+                    "enum": [
+                      "claude",
+                      "codex",
+                      "pi"
+                    ]
+                  },
+                  "client_session_id": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128,
+                    "pattern": "^[a-zA-Z0-9_-]+$"
+                  },
+                  "turn_id": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "pattern": "^[a-zA-Z0-9_-]*$"
+                  },
+                  "prompt": {
+                    "type": "string",
+                    "maxLength": 16000
+                  },
+                  "stop_hook_active": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "true",
+                          "false"
+                        ]
+                      }
+                    ]
+                  },
+                  "review_ack": {
+                    "type": "string",
+                    "const": "nothing_new"
+                  },
+                  "review_id": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{12}$"
+                  },
+                  "checkpoint_version": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "const": 1
+                      },
+                      {
+                        "type": "number",
+                        "const": 2
+                      },
+                      {
+                        "type": "number",
+                        "const": 3
+                      },
+                      {
+                        "type": "number",
+                        "const": 4
+                      }
+                    ]
+                  },
+                  "automatic_capture": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "checkpoint_invalid": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "checkpoint": {
+                    "type": "object",
+                    "properties": {
+                      "task_id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "review_id": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{12}$"
+                      },
+                      "proposals": {
+                        "default": [],
+                        "maxItems": 16,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "decision",
+                                "convention",
+                                "api_contract",
+                                "component_contract",
+                                "database_change",
+                                "observation",
+                                "handoff"
+                              ]
+                            },
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 160
+                            },
+                            "content": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 16000
+                            },
+                            "paths": {
+                              "default": [],
+                              "maxItems": 20,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 256
+                              }
+                            },
+                            "reusable": {
+                              "default": false,
+                              "description": "Private by default; true explicitly requests reuse under server policy and authorization.",
+                              "type": "boolean"
+                            },
+                            "handoff": {
+                              "type": "object",
+                              "properties": {
+                                "completed": {
+                                  "maxItems": 8,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 300
+                                  }
+                                },
+                                "open_questions": {
+                                  "maxItems": 8,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 300
+                                  }
+                                },
+                                "next_actions": {
+                                  "maxItems": 8,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 300
+                                  }
+                                }
+                              },
+                              "required": [
+                                "completed",
+                                "open_questions",
+                                "next_actions"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Required when kind is handoff; concise progress, open questions, and next actions."
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "title",
+                            "content"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "capture_origin": {
+                        "type": "string",
+                        "enum": [
+                          "native_answer",
+                          "native_workspace"
+                        ]
+                      },
+                      "source_hash": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "selection_hash": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      }
+                    },
+                    "required": [
+                      "review_id"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "file_path": {
+                    "type": "string",
+                    "maxLength": 2048
+                  },
+                  "expected_task_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "cwd": {
+                    "type": "string",
+                    "maxLength": 2048
+                  },
+                  "paths": {
+                    "default": [],
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    }
+                  }
+                },
+                "required": [
+                  "event",
+                  "harness",
+                  "client_session_id"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized bounded result. See docs/API.md for operation semantics."
+          },
+          "400": {
+            "description": "Invalid input; values not echoed"
+          },
+          "401": {
+            "description": "Missing, expired, revoked, or wrong-project credential"
+          },
+          "403": {
+            "description": "Scope, role, host, or Origin denied"
+          },
+          "404": {
+            "description": "Missing or unreadable record"
+          },
+          "409": {
+            "description": "Version, idempotency, lease or cursor conflict"
+          },
+          "422": {
+            "description": "Sensitive content or result/scan bound exceeded"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Service unavailable; no success claimed"
+          }
+        }
+      }
+    },
+    "/v1/projects/{project}/complete_task": {
+      "post": {
+        "operationId": "complete_task",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "task_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "proposals": {
+                    "default": [],
+                    "maxItems": 16,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "decision",
+                            "convention",
+                            "api_contract",
+                            "component_contract",
+                            "database_change",
+                            "observation",
+                            "handoff"
+                          ]
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160
+                        },
+                        "content": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 16000
+                        },
+                        "paths": {
+                          "default": [],
+                          "maxItems": 20,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256
+                          }
+                        },
+                        "reusable": {
+                          "default": false,
+                          "description": "Private by default; true explicitly requests reuse under server policy and authorization.",
+                          "type": "boolean"
+                        },
+                        "handoff": {
+                          "type": "object",
+                          "properties": {
+                            "completed": {
+                              "maxItems": 8,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 300
+                              }
+                            },
+                            "open_questions": {
+                              "maxItems": 8,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 300
+                              }
+                            },
+                            "next_actions": {
+                              "maxItems": 8,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 300
+                              }
+                            }
+                          },
+                          "required": [
+                            "completed",
+                            "open_questions",
+                            "next_actions"
+                          ],
+                          "additionalProperties": false,
+                          "description": "Required when kind is handoff; concise progress, open questions, and next actions."
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "title",
+                        "content"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "task_id"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized bounded result. See docs/API.md for operation semantics."
+          },
+          "400": {
+            "description": "Invalid input; values not echoed"
+          },
+          "401": {
+            "description": "Missing, expired, revoked, or wrong-project credential"
+          },
+          "403": {
+            "description": "Scope, role, host, or Origin denied"
+          },
+          "404": {
+            "description": "Missing or unreadable record"
+          },
+          "409": {
+            "description": "Version, idempotency, lease or cursor conflict"
+          },
+          "422": {
+            "description": "Sensitive content or result/scan bound exceeded"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Service unavailable; no success claimed"
+          }
+        }
+      }
+    },
+    "/v1/projects/{project}/explore_context": {
+      "post": {
+        "operationId": "explore_context",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  },
+                  "project_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "after": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "limit": {
+                    "default": 5,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10
+                  },
+                  "max_bytes": {
+                    "default": 2500,
+                    "type": "integer",
+                    "minimum": 512,
+                    "maximum": 12000
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized bounded result. See docs/API.md for operation semantics."
+          },
+          "400": {
+            "description": "Invalid input; values not echoed"
+          },
+          "401": {
+            "description": "Missing, expired, revoked, or wrong-project credential"
+          },
+          "403": {
+            "description": "Scope, role, host, or Origin denied"
+          },
+          "404": {
+            "description": "Missing or unreadable record"
+          },
+          "409": {
+            "description": "Version, idempotency, lease or cursor conflict"
+          },
+          "422": {
+            "description": "Sensitive content or result/scan bound exceeded"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Service unavailable; no success claimed"
+          }
+        }
+      }
+    },
+    "/v1/projects/{project}/get_context": {
+      "post": {
+        "operationId": "get_context",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  },
+                  "paths": {
+                    "default": [],
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    }
+                  },
+                  "kinds": {
+                    "maxItems": 7,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "decision",
+                        "convention",
+                        "api_contract",
+                        "component_contract",
+                        "database_change",
+                        "observation",
+                        "handoff"
+                      ]
+                    }
+                  },
+                  "limit": {
+                    "default": 3,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10
+                  },
+                  "max_bytes": {
+                    "default": 2500,
+                    "type": "integer",
+                    "minimum": 512,
+                    "maximum": 12000
+                  },
+                  "as_of": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized bounded result. See docs/API.md for operation semantics."
+          },
+          "400": {
+            "description": "Invalid input; values not echoed"
+          },
+          "401": {
+            "description": "Missing, expired, revoked, or wrong-project credential"
+          },
+          "403": {
+            "description": "Scope, role, host, or Origin denied"
+          },
+          "404": {
+            "description": "Missing or unreadable record"
+          },
+          "409": {
+            "description": "Version, idempotency, lease or cursor conflict"
+          },
+          "422": {
+            "description": "Sensitive content or result/scan bound exceeded"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Service unavailable; no success claimed"
+          }
+        }
+      }
+    },
+    "/v1/projects/{project}/start_task": {
+      "post": {
+        "operationId": "start_task",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  },
+                  "summary": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  },
+                  "paths": {
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    }
+                  },
+                  "idempotency_key": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128,
+                    "pattern": "^[a-zA-Z0-9_-]+$"
+                  },
+                  "kinds": {
+                    "maxItems": 7,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "decision",
+                        "convention",
+                        "api_contract",
+                        "component_contract",
+                        "database_change",
+                        "observation",
+                        "handoff"
+                      ]
+                    }
+                  },
+                  "limit": {
+                    "default": 3,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10
+                  },
+                  "max_bytes": {
+                    "default": 2500,
+                    "type": "integer",
+                    "minimum": 512,
+                    "maximum": 12000
+                  },
+                  "as_of": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "ttl_seconds": {
+                    "default": 1800,
+                    "type": "integer",
+                    "minimum": 60,
+                    "maximum": 7200
+                  }
+                },
+                "required": [
+                  "query",
+                  "summary",
+                  "paths",
+                  "idempotency_key"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized bounded result. See docs/API.md for operation semantics."
+          },
+          "400": {
+            "description": "Invalid input; values not echoed"
+          },
+          "401": {
+            "description": "Missing, expired, revoked, or wrong-project credential"
+          },
+          "403": {
+            "description": "Scope, role, host, or Origin denied"
+          },
+          "404": {
+            "description": "Missing or unreadable record"
+          },
+          "409": {
+            "description": "Version, idempotency, lease or cursor conflict"
+          },
+          "422": {
+            "description": "Sensitive content or result/scan bound exceeded"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Service unavailable; no success claimed"
+          }
+        }
+      }
+    },
+    "/v1/projects/{project}/search_context": {
+      "post": {
+        "operationId": "search_context",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  },
+                  "cursor": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "kinds": {
+                    "maxItems": 7,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "decision",
+                        "convention",
+                        "api_contract",
+                        "component_contract",
+                        "database_change",
+                        "observation",
+                        "handoff"
+                      ]
+                    }
+                  },
+                  "paths": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    }
+                  },
+                  "limit": {
+                    "default": 5,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10
+                  },
+                  "max_bytes": {
+                    "default": 4000,
+                    "type": "integer",
+                    "minimum": 512,
+                    "maximum": 12000
+                  },
+                  "as_of": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized bounded result. See docs/API.md for operation semantics."
+          },
+          "400": {
+            "description": "Invalid input; values not echoed"
+          },
+          "401": {
+            "description": "Missing, expired, revoked, or wrong-project credential"
+          },
+          "403": {
+            "description": "Scope, role, host, or Origin denied"
+          },
+          "404": {
+            "description": "Missing or unreadable record"
+          },
+          "409": {
+            "description": "Version, idempotency, lease or cursor conflict"
+          },
+          "422": {
+            "description": "Sensitive content or result/scan bound exceeded"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Service unavailable; no success claimed"
+          }
+        }
+      }
+    },
+    "/v1/projects/{project}/read_context": {
+      "post": {
+        "operationId": "read_context",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "discovery_scope": {
+                    "type": "string",
+                    "enum": [
+                      "project",
+                      "authorized_projects"
+                    ]
+                  },
+                  "version": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "section": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 240
+                      },
+                      "json_pointer": {
+                        "type": "string",
+                        "maxLength": 1024
+                      },
+                      "yaml_pointer": {
+                        "type": "string",
+                        "maxLength": 1024
+                      },
+                      "symbol": {
+                        "type": "string",
+                        "maxLength": 128,
+                        "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$"
+                      },
+                      "max_bytes": {
+                        "default": 4000,
+                        "type": "integer",
+                        "minimum": 512,
+                        "maximum": 8000
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized bounded result. See docs/API.md for operation semantics."
+          },
+          "400": {
+            "description": "Invalid input; values not echoed"
+          },
+          "401": {
+            "description": "Missing, expired, revoked, or wrong-project credential"
+          },
+          "403": {
+            "description": "Scope, role, host, or Origin denied"
+          },
+          "404": {
+            "description": "Missing or unreadable record"
+          },
+          "409": {
+            "description": "Version, idempotency, lease or cursor conflict"
+          },
+          "422": {
+            "description": "Sensitive content or result/scan bound exceeded"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Service unavailable; no success claimed"
+          }
+        }
+      }
+    },
+    "/v1/projects/{project}/propose_context": {
+      "post": {
+        "operationId": "propose_context",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "idempotency_key": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128,
+                    "pattern": "^[a-zA-Z0-9_-]+$"
+                  },
+                  "record_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "supersedes_record_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "expected_version": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "decision",
+                      "convention",
+                      "api_contract",
+                      "component_contract",
+                      "database_change",
+                      "observation",
+                      "handoff"
+                    ]
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "content": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 16000
+                  },
+                  "handoff": {
+                    "type": "object",
+                    "properties": {
+                      "completed": {
+                        "maxItems": 8,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        }
+                      },
+                      "open_questions": {
+                        "maxItems": 8,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        }
+                      },
+                      "next_actions": {
+                        "maxItems": 8,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        }
+                      }
+                    },
+                    "required": [
+                      "completed",
+                      "open_questions",
+                      "next_actions"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Required when kind is handoff; concise progress, open questions, and next actions."
+                  },
+                  "declared_reference": {
+                    "type": "object",
+                    "properties": {
+                      "repository_ref": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "branch": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "commit_sha": {
+                        "type": "string",
+                        "pattern": "^([a-f0-9]{40}|[a-f0-9]{64})$"
+                      },
+                      "migration_id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "reusable": {
+                    "default": false,
+                    "description": "Agent decision: set true for a durable decision, convention, API contract, or component contract likely to help another dependent project. This requests reuse but does not grant visibility; provider policy and an explicit project dependency still gate sharing.",
+                    "type": "boolean"
+                  },
+                  "restricted": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "paths": {
+                    "default": [],
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 256
+                    }
+                  },
+                  "expires_in_seconds": {
+                    "type": "integer",
+                    "minimum": 60,
+                    "maximum": 2592000
+                  },
+                  "valid_from": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "valid_until": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  }
+                },
+                "required": [
+                  "idempotency_key",
+                  "kind",
+                  "title",
+                  "content"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized bounded result. See docs/API.md for operation semantics."
+          },
+          "400": {
+            "description": "Invalid input; values not echoed"
+          },
+          "401": {
+            "description": "Missing, expired, revoked, or wrong-project credential"
+          },
+          "403": {
+            "description": "Scope, role, host, or Origin denied"
+          },
+          "404": {
+            "description": "Missing or unreadable record"
+          },
+          "409": {
+            "description": "Version, idempotency, lease or cursor conflict"
+          },
+          "422": {
+            "description": "Sensitive content or result/scan bound exceeded"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Service unavailable; no success claimed"
+          }
+        }
+      }
+    },
+    "/v1/projects/{project}/get_changes": {
+      "post": {
+        "operationId": "get_changes",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "cursor": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "limit": {
+                    "default": 20,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized bounded result. See docs/API.md for operation semantics."
+          },
+          "400": {
+            "description": "Invalid input; values not echoed"
+          },
+          "401": {
+            "description": "Missing, expired, revoked, or wrong-project credential"
+          },
+          "403": {
+            "description": "Scope, role, host, or Origin denied"
+          },
+          "404": {
+            "description": "Missing or unreadable record"
+          },
+          "409": {
+            "description": "Version, idempotency, lease or cursor conflict"
+          },
+          "422": {
+            "description": "Sensitive content or result/scan bound exceeded"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Service unavailable; no success claimed"
+          }
+        }
+      }
+    },
+    "/v1/projects/{project}/manage_work": {
+      "post": {
+        "operationId": "manage_work",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "announce"
+                      },
+                      "summary": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 512
+                      },
+                      "paths": {
+                        "default": [],
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        }
+                      },
+                      "ttl_seconds": {
+                        "default": 1800,
+                        "type": "integer",
+                        "minimum": 60,
+                        "maximum": 7200
+                      },
+                      "idempotency_key": {
+                        "type": "string",
+                        "minLength": 8,
+                        "maxLength": 128,
+                        "pattern": "^[a-zA-Z0-9_-]+$"
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "summary"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "heartbeat"
+                      },
+                      "lease_id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "expected_version": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "ttl_seconds": {
+                        "default": 1800,
+                        "type": "integer",
+                        "minimum": 60,
+                        "maximum": 7200
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "lease_id",
+                      "expected_version"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "finish"
+                      },
+                      "lease_id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "expected_version": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "lease_id",
+                      "expected_version"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized bounded result. See docs/API.md for operation semantics."
+          },
+          "400": {
+            "description": "Invalid input; values not echoed"
+          },
+          "401": {
+            "description": "Missing, expired, revoked, or wrong-project credential"
+          },
+          "403": {
+            "description": "Scope, role, host, or Origin denied"
+          },
+          "404": {
+            "description": "Missing or unreadable record"
+          },
+          "409": {
+            "description": "Version, idempotency, lease or cursor conflict"
+          },
+          "422": {
+            "description": "Sensitive content or result/scan bound exceeded"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Service unavailable; no success claimed"
+          }
+        }
+      }
+    },
+    "/v1/projects/{project}/check_conflicts": {
+      "post": {
+        "operationId": "check_conflicts",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "paths": {
+                    "default": [],
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized bounded result. See docs/API.md for operation semantics."
+          },
+          "400": {
+            "description": "Invalid input; values not echoed"
+          },
+          "401": {
+            "description": "Missing, expired, revoked, or wrong-project credential"
+          },
+          "403": {
+            "description": "Scope, role, host, or Origin denied"
+          },
+          "404": {
+            "description": "Missing or unreadable record"
+          },
+          "409": {
+            "description": "Version, idempotency, lease or cursor conflict"
+          },
+          "422": {
+            "description": "Sensitive content or result/scan bound exceeded"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Service unavailable; no success claimed"
+          }
+        }
+      }
+    },
+    "/v1/projects/{project}/pre_edit_check": {
+      "post": {
+        "operationId": "pre_edit_check",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "task_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "paths": {
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    }
+                  }
+                },
+                "required": [
+                  "paths"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized bounded result. See docs/API.md for operation semantics."
+          },
+          "400": {
+            "description": "Invalid input; values not echoed"
+          },
+          "401": {
+            "description": "Missing, expired, revoked, or wrong-project credential"
+          },
+          "403": {
+            "description": "Scope, role, host, or Origin denied"
+          },
+          "404": {
+            "description": "Missing or unreadable record"
+          },
+          "409": {
+            "description": "Version, idempotency, lease or cursor conflict"
+          },
+          "422": {
+            "description": "Sensitive content or result/scan bound exceeded"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Service unavailable; no success claimed"
+          }
+        }
+      }
+    },
+    "/v1/projects/{project}/review_context": {
+      "post": {
+        "operationId": "review_context",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "expected_version": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "accepted",
+                      "revoked"
+                    ]
+                  },
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "expected_version",
+                  "state",
+                  "id"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized bounded result. See docs/API.md for operation semantics."
+          },
+          "400": {
+            "description": "Invalid input; values not echoed"
+          },
+          "401": {
+            "description": "Missing, expired, revoked, or wrong-project credential"
+          },
+          "403": {
+            "description": "Scope, role, host, or Origin denied"
+          },
+          "404": {
+            "description": "Missing or unreadable record"
+          },
+          "409": {
+            "description": "Version, idempotency, lease or cursor conflict"
+          },
+          "422": {
+            "description": "Sensitive content or result/scan bound exceeded"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Service unavailable; no success claimed"
+          }
+        }
+      }
+    },
+    "/v1/projects/{project}/review_queue": {
+      "post": {
+        "operationId": "review_queue",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "cursor": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "limit": {
+                    "default": 5,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized bounded result. See docs/API.md for operation semantics."
+          },
+          "400": {
+            "description": "Invalid input; values not echoed"
+          },
+          "401": {
+            "description": "Missing, expired, revoked, or wrong-project credential"
+          },
+          "403": {
+            "description": "Scope, role, host, or Origin denied"
+          },
+          "404": {
+            "description": "Missing or unreadable record"
+          },
+          "409": {
+            "description": "Version, idempotency, lease or cursor conflict"
+          },
+          "422": {
+            "description": "Sensitive content or result/scan bound exceeded"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Service unavailable; no success claimed"
+          }
+        }
+      }
+    },
+    "/v1/projects/{project}/feedback_context": {
+      "post": {
+        "operationId": "feedback_context",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "version": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "rating": {
+                    "type": "string",
+                    "enum": [
+                      "useful",
+                      "not_relevant",
+                      "stale",
+                      "duplicate",
+                      "conflicting",
+                      "incomplete"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "version",
+                  "rating"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized bounded result. See docs/API.md for operation semantics."
+          },
+          "400": {
+            "description": "Invalid input; values not echoed"
+          },
+          "401": {
+            "description": "Missing, expired, revoked, or wrong-project credential"
+          },
+          "403": {
+            "description": "Scope, role, host, or Origin denied"
+          },
+          "404": {
+            "description": "Missing or unreadable record"
+          },
+          "409": {
+            "description": "Version, idempotency, lease or cursor conflict"
+          },
+          "422": {
+            "description": "Sensitive content or result/scan bound exceeded"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Service unavailable; no success claimed"
+          }
+        }
+      }
+    },
+    "/v1/projects/{project}/records/{id}/review": {
+      "post": {
+        "operationId": "review",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "expected_version": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "accepted",
+                      "revoked"
+                    ]
+                  }
+                },
+                "required": [
+                  "expected_version",
+                  "state"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized bounded result. See docs/API.md for operation semantics."
+          },
+          "400": {
+            "description": "Invalid input; values not echoed"
+          },
+          "401": {
+            "description": "Missing, expired, revoked, or wrong-project credential"
+          },
+          "403": {
+            "description": "Scope, role, host, or Origin denied"
+          },
+          "404": {
+            "description": "Missing or unreadable record"
+          },
+          "409": {
+            "description": "Version, idempotency, lease or cursor conflict"
+          },
+          "422": {
+            "description": "Sensitive content or result/scan bound exceeded"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Service unavailable; no success claimed"
+          }
+        }
+      }
+    },
+    "/v1/ticket_threads": {
+      "post": {
+        "operationId": "readTicketThread",
+        "summary": "Read a personal ticket inbox or thread",
+        "security": [
+          {
+            "organizationToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "view": {
+                    "default": "list",
+                    "type": "string",
+                    "enum": [
+                      "list",
+                      "brief",
+                      "events",
+                      "facts"
+                    ]
+                  },
+                  "thread_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "after": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2000
+                  },
+                  "after_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "if_snapshot": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized result. See docs/TICKET_THREADS.md for views and actions."
+          },
+          "400": {
+            "description": "Invalid input or unsupported combination of fields"
+          },
+          "401": {
+            "description": "Missing, expired or revoked organization credential"
+          },
+          "403": {
+            "description": "Credential scope, host or Origin denied"
+          },
+          "404": {
+            "description": "Thread unavailable or action not permitted in this thread"
+          },
+          "409": {
+            "description": "Revision or idempotency conflict"
+          },
+          "422": {
+            "description": "Sensitive content or limit exceeded"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        }
+      }
+    },
+    "/v1/ticket_thread_update": {
+      "post": {
+        "operationId": "updateTicketThread",
+        "summary": "Post a typed event or mark a revision seen",
+        "security": [
+          {
+            "organizationToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "thread_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "seen",
+                      "acknowledge",
+                      "blocked",
+                      "ready",
+                      "question",
+                      "reply",
+                      "decision",
+                      "assign",
+                      "resolve"
+                    ]
+                  },
+                  "request_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "fact_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "reply_to": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2000
+                  },
+                  "assignee_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2000
+                  }
+                },
+                "required": [
+                  "thread_id",
+                  "action"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized result. See docs/TICKET_THREADS.md for views and actions."
+          },
+          "400": {
+            "description": "Invalid input or unsupported combination of fields"
+          },
+          "401": {
+            "description": "Missing, expired or revoked organization credential"
+          },
+          "403": {
+            "description": "Credential scope, host or Origin denied"
+          },
+          "404": {
+            "description": "Thread unavailable or action not permitted in this thread"
+          },
+          "409": {
+            "description": "Revision or idempotency conflict"
+          },
+          "422": {
+            "description": "Sensitive content or limit exceeded"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Service unavailable"
+          }
+        }
+      }
+    },
+    "/integrations/gitlab/{source}": {
+      "post": {
+        "operationId": "receiveGitLabPush",
+        "summary": "Receive an authenticated, project-bound GitLab push notification",
+        "security": [],
+        "parameters": [
+          {
+            "name": "source",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Gitlab-Event",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "Push Hook"
+            }
+          },
+          {
+            "name": "webhook-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Stable provider delivery ID used for replay deduplication."
+          },
+          {
+            "name": "webhook-timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,12}$"
+            },
+            "description": "Unix timestamp in seconds, checked against a five-minute replay window."
+          },
+          {
+            "name": "webhook-signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            },
+            "description": "GitLab v1 HMAC-SHA256 signature over message ID, timestamp and raw body."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "object_kind",
+                  "after",
+                  "ref",
+                  "project"
+                ],
+                "properties": {
+                  "object_kind": {
+                    "type": "string",
+                    "const": "push"
+                  },
+                  "after": {
+                    "type": "string",
+                    "pattern": "^([a-f0-9]{40}|[a-f0-9]{64})$"
+                  },
+                  "ref": {
+                    "type": "string",
+                    "minLength": 12,
+                    "maxLength": 256,
+                    "pattern": "^refs/heads/"
+                  },
+                  "project": {
+                    "type": "object",
+                    "required": [
+                      "path_with_namespace"
+                    ],
+                    "properties": {
+                      "path_with_namespace": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      }
+                    }
+                  }
+                },
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Previously accepted delivery; no duplicate queued."
+          },
+          "202": {
+            "description": "New delivery accepted and queued as SHA/ref metadata only."
+          },
+          "400": {
+            "description": "Malformed push event"
+          },
+          "401": {
+            "description": "Unknown source, invalid signature, stale timestamp or mismatched project"
+          },
+          "413": {
+            "description": "Webhook payload exceeds 128 KiB"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Delivery was not accepted; retry with the same delivery ID."
+          }
+        }
+      }
+    },
+    "/v1/projects/{project}/source-candidates": {
+      "post": {
+        "operationId": "proposeSourceCandidate",
+        "summary": "Publish a worker-verified, scanned source contract under the project sharing policy",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "source_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "commit_sha": {
+                    "type": "string",
+                    "pattern": "^([a-f0-9]{40}|[a-f0-9]{64})$"
+                  },
+                  "source_path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "content_sha256": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "idempotency_key": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128,
+                    "pattern": "^[a-zA-Z0-9_-]+$"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "api_contract",
+                      "component_contract"
+                    ]
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "content": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 9000
+                  }
+                },
+                "required": [
+                  "source_id",
+                  "commit_sha",
+                  "source_path",
+                  "content_sha256",
+                  "idempotency_key",
+                  "kind",
+                  "title",
+                  "content"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Scanned untrusted source contract created or versioned idempotently by source path. It is automatically accepted for explicit dependent projects only when centrally enabled."
+          },
+          "401": {
+            "description": "Missing, invalid, or wrong-project credential"
+          },
+          "403": {
+            "description": "Publish scope or role denied"
+          },
+          "404": {
+            "description": "Source is missing, disabled, or not registered to this project"
+          },
+          "409": {
+            "description": "Idempotency conflict"
+          },
+          "422": {
+            "description": "Sensitive or oversized content rejected"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      }
+    },
+    "/v1/projects/{project}/source-path-removals": {
+      "post": {
+        "operationId": "removeSourcePath",
+        "summary": "Scrub deleted or renamed GitLab contract content and invalidate consumer caches",
+        "security": [
+          {
+            "sessionToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "source_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "commit_sha": {
+                    "type": "string",
+                    "pattern": "^([a-f0-9]{40}|[a-f0-9]{64})$"
+                  },
+                  "source_path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "idempotency_key": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128,
+                    "pattern": "^[a-zA-Z0-9_-]+$"
+                  }
+                },
+                "required": [
+                  "source_id",
+                  "commit_sha",
+                  "source_path",
+                  "idempotency_key"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Idempotent source-path removal result; no contract text is returned."
+          },
+          "400": {
+            "description": "Invalid source path"
+          },
+          "401": {
+            "description": "Missing, invalid, or wrong-project credential"
+          },
+          "403": {
+            "description": "Project-bound source-publisher capability required"
+          },
+          "404": {
+            "description": "Source is missing, disabled, or not registered to this project"
+          },
+          "409": {
+            "description": "Idempotency conflict"
+          },
+          "422": {
+            "description": "Sensitive source path rejected"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "sessionToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Operator-issued project-scoped expiring session credential; not an OAuth flow."
+      },
+      "organizationToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Named, revocable Relory organization credential."
+      }
+    }
+  }
+}

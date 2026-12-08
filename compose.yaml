@@ -1,0 +1,61 @@
+services:
+  postgres:
+    image: postgres:18.1-alpine@sha256:aa6eb304ddb6dd26df23d05db4e5cb05af8951cda3e0dc57731b771e0ef4ab29
+    environment:
+      POSTGRES_USER: context_owner
+      POSTGRES_DB: context
+      POSTGRES_PASSWORD: ${OWNER_DB_PASSWORD:?Set OWNER_DB_PASSWORD in an ignored environment file}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in an ignored environment file}
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - context_db:/var/lib/postgresql
+      - ./deploy/postgres/init.sh:/docker-entrypoint-initdb.d/10-context.sh:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U context_owner -d context']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  api:
+    profiles: ['api']
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      NODE_ENV: development
+      HOST: 0.0.0.0
+      PORT: 3000
+      PUBLIC_URL: ${PUBLIC_URL:-http://127.0.0.1:3000}
+      DATABASE_URL: postgresql://context_app:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in an ignored environment file}@postgres:5432/context
+      DB_TLS: 'false'
+      ALLOWED_ORIGINS: ''
+      SOURCE_SECRET_ENCRYPTION_KEY: ${SOURCE_SECRET_ENCRYPTION_KEY:?Run npm run setup:local to create the local key}
+      ORG_SECRET_PREFIXES: ${ORG_SECRET_PREFIXES:-}
+      RATE_LIMIT_IP_PER_MINUTE: ${RATE_LIMIT_IP_PER_MINUTE:-1200}
+      RATE_LIMIT_SESSION_PER_MINUTE: ${RATE_LIMIT_SESSION_PER_MINUTE:-300}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:${RELORY_API_HOST_PORT:-3000}:3000'
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    init: true
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('node:http').get('http://127.0.0.1:3000/health/ready',{headers:{Host:new URL(process.env.PUBLIC_URL).host},timeout:2000},r=>{r.resume();process.exit(r.statusCode===200?0:1)}).on('timeout',function(){this.destroy()}).on('error',()=>process.exit(1))"
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+volumes:
+  context_db:

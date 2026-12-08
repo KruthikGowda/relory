@@ -1,0 +1,39 @@
+services:
+  context-migrate:
+    image: ${CONTEXT_IMAGE:?Set the reviewed, digest-pinned context platform image}
+    command: ['node', 'dist-migrator/scripts/migrate.js']
+    user: '1000:1000'
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ulimits:
+      core:
+        soft: 0
+        hard: 0
+    environment:
+      NODE_ENV: production
+      MIGRATION_DATABASE_URL_FILE: /run/context-migration-secrets/database-url
+      DB_TLS: 'true'
+      DB_CA_FILE: /run/context-migration-secrets/database-ca.pem
+    volumes:
+      - type: bind
+        source: ${MIGRATION_SECRET_DIR:?Set a private host directory owned by UID/GID 1000}
+        target: /run/context-migration-secrets
+        read_only: true
+    networks:
+      - context-private
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+
+networks:
+  context-private:
+    external: true
+    name: ${CONTEXT_PRIVATE_NETWORK:-context-private}

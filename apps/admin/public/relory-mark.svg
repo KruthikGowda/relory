@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 64 64" fill="none">
+  <title>Relory connected mark</title>
+  <rect width="64" height="64" rx="17" fill="#142c2a" />
+  <path
+    d="M19 48V17h14c9 0 14 4 14 10s-5 10-14 10H19m14 0 14 11"
+    stroke="#97d9bd"
+    stroke-width="5.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <g fill="#d7f7e6" stroke="#142c2a" stroke-width="2.5">
+    <circle cx="19" cy="17" r="5.5" />
+    <circle cx="19" cy="48" r="5.5" />
+    <circle cx="33" cy="37" r="5.5" />
+    <circle cx="47" cy="48" r="5.5" />
+  </g>
+</svg>

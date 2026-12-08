@@ -1,0 +1,28 @@
+# Template only. Replace the reserved example host with your organization's DNS name.
+# Use a certificate trusted by every harness client: Caddy obtains one automatically
+# when the hostname is publicly verifiable; private names need your organization's CA.
+# Attach this ingress only to context-edge; the API additionally joins context-private.
+# Requires Caddy v2.10+ for the experimental request_body max_size directive.
+context.internal.example {
+	# Do not enable request access logging: publication bodies and credentials are sensitive.
+	# The API's default body limit is 32 KiB; the signed webhook route allows 128 KiB.
+	@gitlab_webhooks path /integrations/gitlab/*
+	handle @gitlab_webhooks {
+		request_body {
+			max_size 128KiB
+		}
+		reverse_proxy api:3000 {
+			# The application validates this exact public Host. Do not forward arbitrary hosts.
+			header_up Host context.internal.example
+		}
+	}
+	handle {
+		request_body {
+			max_size 32KiB
+		}
+		reverse_proxy api:3000 {
+			# The application validates this exact public Host. Do not forward arbitrary hosts.
+			header_up Host context.internal.example
+		}
+	}
+}

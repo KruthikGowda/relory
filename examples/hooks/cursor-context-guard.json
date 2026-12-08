@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeMCPExecution": [
+      {
+        "command": "node \"/absolute/path/to/cursor-context-guard.mjs\" cursor",
+        "timeout": 15,
+        "failClosed": true
+      }
+    ]
+  }
+}

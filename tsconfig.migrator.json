@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "dist-migrator"
+  },
+  "include": ["scripts/migrate.ts", "scripts/operator-database.ts"]
+}

@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__(?:relory|organization[_-]context)(?:[_-][a-z0-9]+)*__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CONTEXT_GUARD_PATH\" claude",
+            "timeout": 15,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}

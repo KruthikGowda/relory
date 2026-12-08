@@ -1,0 +1,73 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/runtime.mjs", "session-start"],
+            "timeout": 8
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/runtime.mjs", "prompt"],
+            "timeout": 8
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/source-protection.mjs", "plugin"],
+            "timeout": 8,
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "^(Edit|Write)$",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:relory:relory",
+            "tool": "context_hook",
+            "input": {
+              "event": "before_edit",
+              "harness": "claude",
+              "client_session_id": "${session_id}",
+              "workspace": "${cwd}",
+              "cwd": "${cwd}",
+              "file_path": "${tool_input.file_path}"
+            },
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/runtime.mjs", "checkpoint"],
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

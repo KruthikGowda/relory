@@ -1,0 +1,5 @@
+# Opt in only when GitLab webhook signing keys are registered on this API.
+services:
+  api:
+    environment:
+      SOURCE_SECRET_ENCRYPTION_KEY_FILE: /run/context-secrets/source-encryption-key

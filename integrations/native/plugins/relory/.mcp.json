@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "relory": {
+      "type": "http",
+      "url": "https://relory.example.test/mcp",
+      "http_headers_helper": "node \"${CODEX_HOME:-$HOME/.codex}/plugins/cache/relory-team-native/relory/0.1.9/scripts/connection.mjs\" headers",
+      "startup_timeout_sec": 5,
+      "tool_timeout_sec": 3
+    }
+  }
+}

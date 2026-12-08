@@ -1,0 +1,12 @@
+{
+  "relory": {
+    "type": "http",
+    "url": "${user_config.mcp_url}",
+    "headers": {
+      "Authorization": "Bearer ${user_config.api_token}",
+      "X-Relory-Harness": "claude",
+      "X-Relory-Checkpoint": "4",
+      "X-Relory-Capture": "1"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+# Relory
+
+> Self-hosted project context and teammate handoffs for coding agents over authenticated MCP.
+
+## Docs
+
+- [Setup](docs/SETUP.md): Run the synthetic demo or configure a self-hosted server and clients.
+- [Architecture](docs/ARCHITECTURE.md): Learn the module boundaries, permissions and handoff workflow.
+- [Operations](docs/OPERATIONS.md): Build, migrate, back up and release a deployment.
+- [HTTP contract](contracts/openapi.json): The versioned OpenAPI contract for the REST API.
+- [Contributing](CONTRIBUTING.md): Development setup and verification.
+- [Agent instructions](AGENTS.md): Repository engineering rules and boundaries.
+- [Security reporting](SECURITY.md): Private reporting and safe reproduction.

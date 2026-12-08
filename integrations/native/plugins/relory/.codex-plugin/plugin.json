@@ -1,0 +1,18 @@
+{
+  "name": "relory",
+  "version": "0.1.9",
+  "description": "Shared project memory and automatic native capture, without response tags.",
+  "mcpServers": "./.mcp.json",
+  "hooks": "./hooks/hooks.json",
+  "onboardingSkill": "./onboarding/SKILL.md",
+  "interface": {
+    "displayName": "Relory",
+    "shortDescription": "Shared context across agents and teammates",
+    "developerName": "Relory",
+    "category": "Productivity",
+    "capabilities": ["Read", "Write"],
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/icon.png",
+    "brandColor": "#7062F4"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CONTEXT_PRE_EDIT_HOOK\"",
+            "timeout": 3,
+            "statusMessage": "Checking shared work on this file"
+          }
+        ]
+      }
+    ]
+  }
+}

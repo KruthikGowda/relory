@@ -1,0 +1,33 @@
+{
+  "name": "relory",
+  "displayName": "Relory",
+  "version": "0.1.18",
+  "description": "Project-scoped shared context, native task coordination and screened memory checkpoints for Claude Code.",
+  "author": {
+    "name": "Relory"
+  },
+  "keywords": ["context", "memory", "coordination", "mcp"],
+  "metadata": {
+    "minimumClaudeCode": "2.1.310",
+    "minimumNodeMajor": 22
+  },
+  "userConfig": {
+    "mcp_url": {
+      "type": "string",
+      "title": "Relory MCP URL",
+      "description": "Approved HTTPS endpoint for your team's shared context service.",
+      "required": true,
+      "default": "https://relory.example.test/mcp",
+      "options": ["https://relory.example.test/mcp"]
+    },
+    "api_token": {
+      "type": "string",
+      "title": "Your Relory token",
+      "description": "Your named teammate MCP token, not the dashboard operator token. Stored in Claude's secure credential store.",
+      "required": true,
+      "sensitive": true
+    }
+  },
+  "icon": "./.claude-plugin/icon.png",
+  "privacyPolicyUrl": "https://relory.example.test/plugins/privacy.md"
+}
