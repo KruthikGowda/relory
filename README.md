@@ -22,6 +22,7 @@ The demo uses an isolated local database and synthetic data. For a persistent se
 
 ## Documentation
 
+- [Knowledge briefs and impact tracing](docs/KNOWLEDGE.md)
 - [Architecture and trust boundaries](docs/ARCHITECTURE.md)
 - [Operations and release procedure](docs/OPERATIONS.md)
 - [Project rollout rehearsal](docs/ROLLOUT_REHEARSAL.md)

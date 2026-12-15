@@ -32,6 +32,7 @@ const loadManaged = (endpoints: readonly string[]) =>
   loadNativeConnection(endpoints, undefined, 'com.relory.managed.v1');
 const providers = ['claude', 'codex', 'gemini', 'pi', 'opencode'];
 const managedGuidance =
+  'For a new project or change, use get_context with brief onboarding or impact and max_bytes 12000. Check cited versions. Use feedback_context only for outcomes actually observed. ' +
   'Use propose_context for durable decisions, conventions and contracts in an explicitly selected authorized project. ' +
   'Submit only concise, screened facts you can share in that project. Keep reusable false, omit secrets, personal data, ' +
   'transcripts and unverified source material. Reuse the same idempotency_key on retry. ' +
@@ -50,6 +51,7 @@ const managedTools = new Set([
   'explore_context',
   'read_context',
   'get_changes',
+  'feedback_context',
   'propose_context',
   'ensure_workspace',
 ]);
@@ -156,7 +158,7 @@ export async function teamMcp(
     const timeout = discovery
       ? 3000
       : input.method === 'tools/call' &&
-          ['ensure_workspace', 'send_to_teammate', 'propose_context'].includes(
+          ['ensure_workspace', 'send_to_teammate', 'propose_context', 'get_context'].includes(
             String(input.params?.name),
           )
         ? 8000

@@ -201,7 +201,12 @@ test('captures screened declarations, retries only after verification and dedupl
     consent: async () => true,
   });
   const failed = calls.find((c) => c.name === 'propose_context')!;
-  expect(failed.args).toMatchObject({ project, reusable: false, kind: 'observation' });
+  expect(failed.args).toMatchObject({
+    project,
+    reusable: false,
+    kind: 'api_contract',
+    paths: ['src.ts'],
+  });
   expect(String(failed.args.content)).toContain('count: number');
   expect(JSON.stringify(calls)).not.toContain(f.cwd);
   expect(JSON.stringify(calls)).not.toContain('Private document');
@@ -414,6 +419,8 @@ test('managed discovery drives general delivery, consented GitHub enrollment, me
         expect.arrayContaining(['repository', 'confirmed']),
       );
       expect(Object.keys(fields('propose_context'))).toContain('project');
+      expect(fields('get_context').brief.enum).toContain('onboarding');
+      expect(Object.keys(fields('feedback_context'))).toContain('rating');
     }
     const general = {
       delivery: 'message',
@@ -478,6 +485,17 @@ test('managed discovery drives general delivery, consented GitHub enrollment, me
       reusable: false,
     });
     expect(saved.status).toBe('ok');
+    const brief = await invoke('get_context', {
+      project,
+      query: 'Widget',
+      brief: 'onboarding',
+      max_bytes: 12000,
+    });
+    expect(JSON.stringify(brief.related_context.knowledge_brief).includes(saved.id)).toBe(true);
+    expect(
+      (await invoke('feedback_context', { project, id: saved.id, version: 1, rating: 'useful' }))
+        .feedback_status,
+    ).toBe('recorded');
     const linked = await invoke('send_to_teammate', {
       ...general,
       request_id: randomUUID(),

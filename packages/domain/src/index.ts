@@ -209,7 +209,21 @@ export const contextHookSchema = z
       (!x.checkpoint?.capture_origin ||
         (!!x.checkpoint.source_hash &&
           x.checkpoint.proposals.every(
-            (p) => p.kind === 'observation' && !p.reusable && !p.paths.length,
+            (p) =>
+              p.kind === 'observation' &&
+              !p.reusable &&
+              (!p.paths.length ||
+                (x.checkpoint?.capture_origin === 'native_workspace' &&
+                  x.checkpoint_version === 4 &&
+                  p.paths.every(
+                    (path) =>
+                      !path.startsWith('/') &&
+                      !path.includes('\\') &&
+                      !path.includes(':') &&
+                      !path
+                        .split('/')
+                        .some((segment) => !segment || segment === '.' || segment === '..'),
+                  ))),
           ))) &&
       (!x.checkpoint?.source_hash || !!x.checkpoint.capture_origin),
   );
@@ -250,6 +264,7 @@ export const searchSchema = z.strictObject({
   as_of: z.iso.datetime({ offset: true }).optional(),
 });
 export const getContextSchema = z.strictObject({
+  brief: z.enum(['summary', 'impact', 'onboarding', 'maintenance', 'architecture']).optional(),
   query: z.string().trim().min(1).max(512),
   paths: z.array(z.string().min(1).max(256)).max(20).default([]),
   kinds: z.array(kinds).max(7).optional(),

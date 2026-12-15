@@ -91,6 +91,9 @@ export function registerNativeTools(
                 : 'Coordination: pre_edit_check {task_id,paths}. Early peers/overflow: propose_context {project,kind,title,content}. Stop commits final facts. describe:true gives schema.';
     const description =
       guidance +
+      (allowed.includes('get_context')
+        ? ' For orientation or change analysis use get_context with brief onboarding or impact, max_bytes 12000. Verify citations.'
+        : '') +
       (allowed.includes('ensure_workspace')
         ? ' Only after developer confirmation, ensure_workspace {repository:"host/group/name",confirmed:true} joins the shared project.'
         : '') +

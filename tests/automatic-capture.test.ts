@@ -364,6 +364,7 @@ test('a brief final answer retains the new workspace API and every documented ru
     payload: { id: result.publications[0]!.id },
   });
   expect(read.json().content).toContain(declaration);
+  expect(read.json().paths).toEqual(['contract.ts']);
   expect(read.json().content).toContain(finalAnswer);
   expect(finalAnswer).toBe('Implemented.');
 });
@@ -618,4 +619,20 @@ test('native prompt and Stop publish centrally for an independent reader after t
   expect(revoked.statusCode).toBe(200);
   expect((await request(reader, 'read_context', { id })).statusCode).toBe(404);
   expect((await request(reader, 'search_context', query)).json().results).toEqual([]);
+});
+
+test('only exact workspace spans carry paths and the full evidence hash stays stable', () => {
+  const meta = ['first.ts', 'second.ts'].map((path) => ({
+    content: path + ' ' + 'a'.repeat(7800) + '\n',
+    path,
+    cue: 'api_contract' as const,
+  }));
+  const evidence = [meta[0]!.content, ...meta.map((item) => item.content)].join('\n\n');
+  const result = automaticAnswerObservations(evidence, meta);
+  expect(result.source_hash).toBe(canonicalHash({ answer: evidence.trim() }));
+  expect(result.proposals.map((p) => p.paths)).toEqual([[], ['first.ts'], ['second.ts']]);
+  expect(result.proposals.every((p) => p.kind === 'observation' && !p.reusable)).toBe(true);
+  expect(() => automaticAnswerObservations(evidence, [...meta].reverse())).toThrow(
+    'coverage mismatch',
+  );
 });

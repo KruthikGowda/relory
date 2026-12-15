@@ -1,3 +1,4 @@
+import { retrieveKnowledge } from './knowledge-retrieval.js';
 import { contextGraph } from './context-graph.js';
 import { ExplorationControl } from './exploration-control.js';
 import { deriveCredentialSuccessor } from '../../domain/src/credential-renewal.js';
@@ -209,6 +210,18 @@ const retrievalSynonyms: Readonly<Record<string, readonly string[]>> = {
   retry: ['replay', 'idempotency'],
   schema: ['contract', 'interface', 'migration'],
   widget: ['component'],
+  rollback: ['revert', 'restore'],
+  revert: ['rollback', 'restore'],
+  authentication: ['login', 'signin'],
+  login: ['authentication', 'signin'],
+  caching: ['cache', 'invalidation'],
+  latency: ['performance', 'timing'],
+  outage: ['incident', 'downtime'],
+  consumer: ['caller', 'client'],
+  dependency: ['import', 'consumer'],
+  deployment: ['rollout', 'release'],
+  deprecation: ['removal', 'sunset'],
+  onboarding: ['setup', 'installation'],
 };
 
 function conceptSearchQuery(query: string): string {
@@ -248,8 +261,13 @@ function conceptSearchQuery(query: string): string {
       .match(/[a-z0-9]+/g)
       ?.filter((term) => term.length > 1 && !ignored.has(term))
       .slice(0, 32) ?? [];
-  if (!terms.some((term) => retrievalSynonyms[term])) return '';
-  return terms.map((term) => `(${[term, ...(retrievalSynonyms[term] ?? [])].join('|')})`).join('&');
+  if (!terms.some((term) => Object.hasOwn(retrievalSynonyms, term))) return '';
+  return terms
+    .map(
+      (term) =>
+        `(${[term, ...(Object.hasOwn(retrievalSynonyms, term) ? retrievalSynonyms[term]! : [])].join('|')})`,
+    )
+    .join('&');
 }
 
 function searchSummary(content: string, query: string, maxChars = 360): string {
@@ -1238,7 +1256,21 @@ export class ContextService {
           )
         ).rows,
       );
-      const searched = await this.searchIn(p, sql, input, paths.length ? paths : undefined);
+      if (input.brief === 'architecture') await this.enableExploration(p, sql);
+      if (input.brief && input.as_of) throw new AppError('INVALID_INPUT', 400);
+      const searched = await this.searchIn(
+        p,
+        sql,
+        input.brief ? { ...input, max_bytes: 12000 } : input,
+        paths.length ? paths : undefined,
+      );
+      const knowledge = input.brief
+        ? await retrieveKnowledge(sql, p, input, searched.results as Row[], {
+            recordSelect,
+            screen: (row) => this.screenRetrieved(row),
+            synonyms: retrievalSynonyms,
+          })
+        : undefined;
       if (nativeCompleteBytes !== undefined) {
         const small = await this.searchIn(
           p,
@@ -1303,6 +1335,17 @@ export class ContextService {
           shared_context_delivery: end.shared_context_delivery,
         };
       }
+      if (knowledge)
+        return {
+          ...knowledge,
+          truncated: knowledge.truncated || Boolean(searched.truncated),
+          project_revision: String(end.revision),
+          resync_required: false,
+          freshness: 'database_current',
+          source_context_access: end.source_context_access,
+          source_context_freshness: end.source_context_freshness,
+          shared_context_delivery: end.shared_context_delivery,
+        };
       const selectedBytes = () =>
         Buffer.byteLength(
           JSON.stringify({

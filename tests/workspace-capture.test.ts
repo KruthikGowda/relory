@@ -47,9 +47,14 @@ test('unchanged dirty files are excluded, newly written declarations and compact
   expect(base?.failed).not.toBe(true);
   await writeFile(join(cwd, 'new-contract.ts'), source);
   const result = await workspaceExportEvidence(cwd, base);
-  expect(result.join('\n')).toContain(source.trim());
-  expect(result.join('\n')).not.toContain('UserDirty');
-  expect(result.join('\n')).toContain('stable per-operation idempotency');
+  expect(result.map((item) => item.content).join('\n')).toContain(source.trim());
+  expect(result.map((item) => item.content).join('\n')).not.toContain('UserDirty');
+  expect(result.map((item) => item.content).join('\n')).toContain(
+    'stable per-operation idempotency',
+  );
+  expect(result).toContainEqual(
+    expect.objectContaining({ path: 'new-contract.ts', cue: 'api_contract' }),
+  );
 });
 test('new decision documents and arrow API declarations are captured without a model-side save', async () => {
   const cwd = await repository(),
@@ -64,8 +69,10 @@ test('new decision documents and arrow API declarations are captured without a m
     'export const retryQuiet = (input: string): string => input.trim();\n',
   );
   const result = await workspaceExportEvidence(cwd, base);
-  expect(result.join('\n')).toContain('shared library');
-  expect(result.join('\n')).toContain('retryQuiet = (input: string): string => input.trim()');
+  expect(result.map((item) => item.content).join('\n')).toContain('shared library');
+  expect(result.map((item) => item.content).join('\n')).toContain(
+    'retryQuiet = (input: string): string => input.trim()',
+  );
 });
 test('source changes after a commit and deletions are observed without changing the repository', async () => {
   const cwd = await repository(),
@@ -90,10 +97,14 @@ test('source changes after a commit and deletions are observed without changing 
     ],
     { cwd },
   );
-  expect((await workspaceExportEvidence(cwd, base)).join('\n')).toContain('Updated');
+  expect(
+    (await workspaceExportEvidence(cwd, base)).map((item) => item.content).join('\n'),
+  ).toContain('Updated');
   const newer = await workspaceBaseline(cwd);
   await rm(join(cwd, 'initial.ts'));
-  expect((await workspaceExportEvidence(cwd, newer)).join('\n')).toContain('source removed');
+  expect(
+    (await workspaceExportEvidence(cwd, newer)).map((item) => item.content).join('\n'),
+  ).toContain('source removed');
 });
 test('symlinks and invalid syntax cannot become partial or external source evidence', async () => {
   const cwd = await repository(),

@@ -70,6 +70,33 @@ export async function collectAdminSnapshot(sql: Sql, organization: string) {
     ON first_version.organization_id=r.organization_id AND first_version.project_id=r.project_id
       AND first_version.record_id=r.id AND first_version.version=1
     WHERE r.organization_id=$1 GROUP BY r.project_id ORDER BY r.project_id LIMIT 101`);
+  // Aggregate only currently operator-readable records. Keep all entity hashes,
+  // raw paths, feedback, and inferred cross-project labels out of the snapshot.
+  const knowledge = await rows(`WITH eligible AS MATERIALIZED (
+      SELECT r.project_id,r.id,r.current_version,r.state,r.kind,r.expires_at,
+        cardinality(v.paths)>0 AS structured
+      FROM app.records r JOIN app.record_versions v ON v.record_id=r.id AND v.version=r.current_version
+      WHERE r.organization_id=$1 AND app.operator_memory_eligible(r,v)
+    ), signals AS (
+      SELECT e.project_id,i.record_id,i.entity_kind,
+        count(*) OVER (PARTITION BY e.project_id,i.entity_kind,i.entity_hash) AS frequency
+      FROM eligible e JOIN app.knowledge_index_edges i
+        ON i.record_id=e.id AND i.version=e.current_version AND i.project_id=e.project_id
+      WHERE i.organization_id=$1
+    ), grouped AS (
+      SELECT record_id,bool_or(entity_kind='path') AS path,
+        bool_or(entity_kind<>'concept' AND frequency BETWEEN 2 AND 32) AS linked
+      FROM signals GROUP BY record_id
+    ) SELECT e.project_id,count(*)::int AS eligible,
+      count(g.record_id)::int AS indexed,count(*) FILTER(WHERE g.linked)::int AS linked,
+      count(*) FILTER(WHERE g.path)::int AS mapped,
+      count(*) FILTER(WHERE e.structured)::int AS structured,
+      count(*) FILTER(WHERE e.state='accepted')::int AS accepted,
+      count(*) FILTER(WHERE e.kind IN ('api_contract','component_contract'))::int AS contracts,
+      count(*) FILTER(WHERE e.kind='decision')::int AS decisions,
+      count(*) FILTER(WHERE e.expires_at<now()+interval '7 days')::int AS expiring
+    FROM eligible e LEFT JOIN grouped g ON g.record_id=e.id
+    GROUP BY e.project_id ORDER BY e.project_id LIMIT 101`);
   const ticketTotals = await rows(`SELECT
     count(*) FILTER (WHERE resolution_seq IS NULL)::int AS open,
     count(*) FILTER (WHERE resolution_seq IS NOT NULL)::int AS resolved,
@@ -94,6 +121,7 @@ export async function collectAdminSnapshot(sql: Sql, organization: string) {
     window_hours: 24,
     totals: totals[0],
     memory_totals: memoryTotals.slice(0, 100),
+    knowledge_coverage: knowledge.slice(0, 100),
     ticket_totals: ticketTotals[0],
     projects: projects.slice(0, 100),
     records: records.slice(0, 400),
@@ -113,6 +141,7 @@ export async function collectAdminSnapshot(sql: Sql, organization: string) {
       credentials.length > 200 ||
       projects.length > 100 ||
       memoryTotals.length > 100 ||
+      knowledge.length > 100 ||
       records.length > 400 ||
       dependencies.length > 500 ||
       users.length > 200 ||

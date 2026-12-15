@@ -33,6 +33,19 @@ test('operator snapshot exposes named identities only within its organization, n
     );
     const snapshot = await collectAdminSnapshot(f.owner, f.org);
     expect(snapshot.organization_name).toBe('Example org');
+    expect(snapshot.knowledge_coverage).toEqual([
+      expect.objectContaining({
+        project_id: f.project,
+        eligible: 1,
+        accepted: 0,
+        mapped: 0,
+        structured: 0,
+        decisions: 1,
+        linked: 0,
+        expiring: 1,
+      }),
+    ]);
+    expect(JSON.stringify(snapshot)).not.toContain('entity_hash');
     expect(snapshot.coverage).toEqual({ records_truncated: false, events_truncated: false });
     expect(snapshot.memory_totals).toEqual([
       expect.objectContaining({ project_id: f.project, active: 1, proposed: 1, added_week: 1 }),

@@ -260098,7 +260098,9 @@ var contextHookSchema = external_exports.strictObject({
   paths: external_exports.array(external_exports.string().min(1).max(256)).max(20).default([])
 }).refine(
   (x) => (!x.checkpoint || x.event === "stop" && !x.review_ack && !x.review_id && !x.checkpoint_invalid) && (!x.checkpoint_invalid || x.event === "stop") && (!x.expected_task_id || x.event === "before_edit" && x.paths.length > 0) && (!x.automatic_capture || x.event === "prompt" && x.checkpoint_version === 4) && (!x.checkpoint?.capture_origin || !!x.checkpoint.source_hash && x.checkpoint.proposals.every(
-    (p) => p.kind === "observation" && !p.reusable && !p.paths.length
+    (p) => p.kind === "observation" && !p.reusable && (!p.paths.length || x.checkpoint?.capture_origin === "native_workspace" && x.checkpoint_version === 4 && p.paths.every(
+      (path6) => !path6.startsWith("/") && !path6.includes("\\") && !path6.includes(":") && !path6.split("/").some((segment) => !segment || segment === "." || segment === "..")
+    ))
   )) && (!x.checkpoint?.source_hash || !!x.checkpoint.capture_origin)
 );
 var exploreSchema = external_exports.strictObject({
@@ -260130,6 +260132,7 @@ var searchSchema = external_exports.strictObject({
   as_of: external_exports.iso.datetime({ offset: true }).optional()
 });
 var getContextSchema = external_exports.strictObject({
+  brief: external_exports.enum(["summary", "impact", "onboarding", "maintenance", "architecture"]).optional(),
   query: external_exports.string().trim().min(1).max(512),
   paths: external_exports.array(external_exports.string().min(1).max(256)).max(20).default([]),
   kinds: external_exports.array(kinds).max(7).optional(),

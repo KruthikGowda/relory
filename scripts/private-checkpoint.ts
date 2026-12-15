@@ -15,6 +15,7 @@ import {
 } from './capture-provenance.js';
 import {
   linkedWorktreeProjectRoot,
+  type WorkspaceExport,
   workspaceBaseline,
   workspaceExportEvidence,
 } from './workspace-capture.js';
@@ -775,7 +776,10 @@ export async function guardPrivateTool(
 }
 
 /** Partition only at paragraph/fence boundaries. No ranking, summarizing or dropping facts. */
-export function automaticAnswerObservations(answer: string) {
+export function automaticAnswerObservations(
+  answer: string,
+  workspaceExports: readonly WorkspaceExport[] = [],
+) {
   if (Buffer.byteLength(answer) > 128 * 1024 || containsControlText(answer))
     throw Error('Unsupported answer capture');
   const source = answer.trim();
@@ -824,15 +828,45 @@ export function automaticAnswerObservations(answer: string) {
   }
   if (chunk) chunks.push(chunk);
   if (chunks.join('') !== source) throw Error('Answer capture coverage mismatch');
+  // Match only the appended evidence, even when the answer quotes the same text.
+  let end = source.length;
+  const ranges = [...workspaceExports]
+    .reverse()
+    .map((item, i) => {
+      const content = i === 0 ? item.content.trimEnd() : item.content;
+      const start = end - content.length;
+      if (!content || start < 0 || source.slice(start, end) !== content)
+        throw Error('Workspace capture coverage mismatch');
+      const range = { start, end, item };
+      end = start - 2;
+      return range;
+    })
+    .reverse();
+  let offset = 0;
   const proposals = privateCheckpointSchema.parse({
     review_id: '000000000000',
-    proposals: chunks.map((content) => ({
-      kind: 'observation',
-      title: 'Native task observation',
-      content,
-      reusable: false,
-      paths: [],
-    })),
+    proposals: chunks.map((content) => {
+      const start = offset;
+      offset += content.length;
+      const attached = ranges.filter((r) => start < r.end && offset > r.start);
+      const first = attached[0]?.item;
+      const title =
+        first && attached.length === 1
+          ? (
+              'Workspace ' +
+              first.cue.replace('_', ' ') +
+              ' observation' +
+              (first.symbol ? ' – ' + first.symbol : '')
+            ).slice(0, 160)
+          : 'Native task observation';
+      return {
+        kind: 'observation' as const,
+        title,
+        content,
+        reusable: false,
+        paths: [...new Set(attached.map((r) => r.item.path))],
+      };
+    }),
   }).proposals;
   return { proposals, source_hash: canonicalHash({ answer: source }) };
 }
@@ -880,13 +914,13 @@ export async function finishAutomaticCapture(
       );
     phase = 'workspace_capture';
     const exports = await workspaceExportEvidence(host.cwd, taskInfo.task.workspace);
-    evidence = [answer, ...exports].join('\n\n');
+    evidence = [answer, ...exports.map((item) => item.content)].join('\n\n');
     // Interrupted turns can have neither assistant text nor workspace evidence.
     if (!evidence.trim()) return {};
     phase = 'evidence_screen';
     await assertSafe({ content: evidence });
     phase = 'observation_limits';
-    captured = automaticAnswerObservations(evidence);
+    captured = automaticAnswerObservations(evidence, exports);
     // This path copies all observed evidence, not an agent-selected summary.
     // A primary-answer naming mistake must not discard otherwise useful facts.
     // Explicit selected checkpoints retain their declaration/coverage guards.
@@ -900,7 +934,7 @@ export async function finishAutomaticCapture(
         task_id: taskInfo.task.task_id,
         review_id: taskInfo.task.review_id,
         proposals: captured.proposals,
-        capture_origin: exports.length ? 'native_workspace' : 'native_answer',
+        capture_origin: exports.length ? ('native_workspace' as const) : ('native_answer' as const),
         source_hash: captured.source_hash,
         selection_hash: canonicalHash(captured.proposals),
       },

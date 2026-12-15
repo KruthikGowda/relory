@@ -111,6 +111,18 @@ export type Snapshot = {
   window_hours: number;
   truncated: boolean;
   coverage?: { records_truncated: boolean; events_truncated: boolean };
+  knowledge_coverage?: {
+    project_id: string;
+    eligible: number;
+    indexed: number;
+    linked: number;
+    mapped: number;
+    structured: number;
+    accepted: number;
+    contracts: number;
+    decisions: number;
+    expiring: number;
+  }[];
   totals: {
     requests: number;
     failures: number;

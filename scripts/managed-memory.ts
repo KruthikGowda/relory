@@ -4,7 +4,7 @@ import { mkdir, open, rename, readdir, unlink, lstat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { assertPrivateDirectory, readPrivateFile } from '../packages/security/src/private-file.js';
-import { assertSafe } from '../packages/security/src/index.js';
+import { assertSafe, normalizePaths } from '../packages/security/src/index.js';
 import { managedWorkspace } from './workspace-remote.js';
 import { workspaceConsent } from './workspace-consent.js';
 import {
@@ -19,11 +19,11 @@ type Call = (name: string, args: Record<string, unknown>) => Promise<unknown>;
 type Hook = { cwd?: unknown; session_id?: unknown };
 type Proposal = {
   idempotency_key: string;
-  kind: 'observation';
+  kind: 'api_contract' | 'component_contract' | 'decision' | 'observation';
   title: string;
   content: string;
   reusable: false;
-  paths: [];
+  paths: string[];
 };
 
 const object = (x: unknown): x is Record<string, unknown> =>
@@ -176,20 +176,32 @@ export async function managedMemoryHook(
         raw as WorkspaceBaseline,
       );
       const queued = (await readdir(folder)).filter((name) => name.endsWith('.proposal')).length;
-      for (const content of declarations.slice(0, Math.max(0, 64 - queued))) {
+      for (const evidence of declarations.slice(0, Math.max(0, 64 - queued))) {
         try {
-          await assertSafe({ content });
+          const path = evidence.path;
+          const cue = path.endsWith('.md')
+            ? { kind: 'decision' as const, title: 'Workspace decision' }
+            : path.endsWith('.tsx')
+              ? { kind: 'component_contract' as const, title: 'Workspace component contract' }
+              : { kind: 'api_contract' as const, title: 'Workspace API contract' };
+          const symbol = /\b(?:interface|type|enum|function|class)\s+([A-Za-z_$][\w$]*)/.exec(
+            evidence.content,
+          )?.[1];
+          const title = symbol ? `${cue.title}: ${symbol}` : cue.title;
           const proposal: Proposal = {
-            idempotency_key: 'managed_' + hash({ repository: workspace.repository, content }),
-            kind: 'observation',
-            title: 'Workspace declaration observation',
-            content,
+            idempotency_key:
+              'managed_' +
+              hash({ repository: workspace.repository, path, content: evidence.content }),
+            kind: cue.kind,
+            title: title.slice(0, 160),
+            content: evidence.content,
             reusable: false,
-            paths: [],
+            paths: [path],
           };
-          const path = join(folder, hash(proposal) + '.proposal');
+          await assertSafe(proposal);
+          const queuePath = join(folder, hash(proposal) + '.proposal');
           // A stable filename and request key make repeated capture safe.
-          await save(path, proposal);
+          await save(queuePath, proposal);
         } catch {
           /* Unsafe observations are never queued. */
         }
@@ -216,15 +228,38 @@ export async function managedMemoryHook(
     if (
       !object(value) ||
       hash(value) + '.proposal' !== name ||
-      value.kind !== 'observation' ||
+      !['api_contract', 'component_contract', 'decision', 'observation'].includes(
+        String(value.kind),
+      ) ||
       value.reusable !== false ||
-      value.title !== 'Workspace declaration observation' ||
       typeof value.content !== 'string' ||
       Buffer.byteLength(value.content) > 4000 ||
+      (value.paths !== undefined && !Array.isArray(value.paths))
+    )
+      continue;
+    let queuedPaths: string[];
+    try {
+      queuedPaths = value.paths === undefined ? [] : normalizePaths(value.paths as string[]);
+    } catch {
+      continue;
+    }
+    if (
+      queuedPaths.length > 1 ||
+      (value.paths !== undefined && JSON.stringify(queuedPaths) !== JSON.stringify(value.paths))
+    )
+      continue;
+    const path = queuedPaths[0];
+    const legacy = path === undefined;
+    if (
+      !legacy &&
       value.idempotency_key !==
-        'managed_' + hash({ repository: workspace.repository, content: value.content }) ||
-      !Array.isArray(value.paths) ||
-      value.paths.length !== 0
+        'managed_' + hash({ repository: workspace.repository, path, content: value.content })
+    )
+      continue;
+    if (
+      legacy &&
+      value.idempotency_key !==
+        'managed_' + hash({ repository: workspace.repository, content: value.content })
     )
       continue;
     try {

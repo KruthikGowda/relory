@@ -168,7 +168,7 @@ export async function workspaceBaseline(
 export async function workspaceDeclarationEvidence(cwd: string, baseline: WorkspaceBaseline) {
   if (baseline.failed || canonicalHash({ root: await realpath(cwd) }) !== baseline.root_hash)
     throw Error('Workspace changed');
-  const declarations: string[] = [];
+  const declarations: { content: string; path: string }[] = [];
   for (const path of await files(cwd, baseline.revision)) {
     if (!/\.tsx?$/.test(path)) continue;
     const text = await source(cwd, path);
@@ -191,7 +191,7 @@ export async function workspaceDeclarationEvidence(cwd: string, baseline: Worksp
     const known = new Set(previous);
     for (const content of exportedDeclarations(text)) {
       if (known.has(canonicalHash({ d: content }))) continue;
-      declarations.push(content);
+      declarations.push({ content, path });
       if (declarations.length >= 8) return declarations;
     }
   }
