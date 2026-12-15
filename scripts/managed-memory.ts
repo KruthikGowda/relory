@@ -1,3 +1,4 @@
+import { managedSessionId } from './managed-session.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, open, rename, readdir, unlink, lstat } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -14,7 +15,6 @@ import {
 
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-export const managedSessionId = /^[A-Za-z0-9_.:-]{8,200}$/;
 type Call = (name: string, args: Record<string, unknown>) => Promise<unknown>;
 type Hook = { cwd?: unknown; session_id?: unknown };
 type Proposal = {

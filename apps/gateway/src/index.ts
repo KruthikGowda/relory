@@ -1,4 +1,6 @@
 import { createServer, request as httpRequest, type ServerResponse } from 'node:http';
+import { createGzip } from 'node:zlib';
+import { pipeline } from 'node:stream';
 import { nativePackageAsset } from './native-package-path.js';
 const dashboardAssets = new Set([
   '/setup',
@@ -220,6 +222,25 @@ export function buildPublicGateway(
           }
           output['cache-control'] = 'no-store';
           output['strict-transport-security'] = 'max-age=31536000';
+          // Only these immutable-by-digest public scripts contain no user data.
+          // Preserve byte-for-byte identity for legacy clients without gzip.
+          if (
+            response.statusCode === 200 &&
+            req.method === 'GET' &&
+            ['/relory-runtime.mjs', '/relory-runtime-bundle.mjs'].includes(url)
+          ) {
+            output.vary = 'Accept-Encoding';
+            if (
+              req.headers['accept-encoding']
+                ?.split(',')
+                .some((value) => value.trim().toLowerCase() === 'gzip')
+            ) {
+              output['content-encoding'] = 'gzip';
+              res.writeHead(200, output);
+              pipeline(response, createGzip(), res, () => {});
+              return;
+            }
+          }
           res.writeHead(response.statusCode ?? 503, output);
           response.pipe(res);
           response.on('error', () => res.destroy());

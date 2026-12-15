@@ -58,7 +58,7 @@ export async function refreshRuntime(root: string, origin: string, fetchFile = d
 export async function checkManagedUpdate(entry: string, origin: string, refresh = refreshRuntime) {
   const root = dirname(entry);
   if (
-    !/^runtime-[a-f0-9]{64}\.mjs$/.test(basename(entry)) ||
+    basename(entry) !== 'runtime.mjs' ||
     root !== join(homedir(), '.relory', 'managed', hash(Buffer.from(origin)).slice(0, 24))
   )
     return;

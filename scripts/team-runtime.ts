@@ -1,18 +1,26 @@
-import { checkManagedUpdate } from './managed-update.js';
+import { checkManagedUpdate, hash } from './managed-update.js';
 import { createInterface } from 'node:readline';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { handoffRoutingContext } from '../packages/domain/src/handoff-routing-context.js';
 import { loadNativeConnection } from './native-connection.js';
-import { managedMemoryHook, managedSessionId } from './managed-memory.js';
-import { normalizeManagedRepository, managedWorkspace } from './workspace-remote.js';
-import {
-  workspaceChoice,
-  workspaceConsentIdentity,
-  resetWorkspaceConsent,
-} from './workspace-consent.js';
-import { assertSafe } from '../packages/security/src/index.js';
+import { managedSessionId } from './managed-session.js';
+import { loadWorkspaceTools, privateDirectory } from './managed-runtime-loader.js';
+
+declare const __RELORY_RUNTIME_SHA256__: string;
+
+// Listing tools, general handoffs and inbox reads must not wait for the
+// compiler. All repository and proposal operations still require full screening.
+async function workspaceTools(origin: string) {
+  if (typeof __RELORY_RUNTIME_SHA256__ === 'undefined')
+    return import('./managed-workspace-tools.js');
+  return loadWorkspaceTools(
+    origin,
+    dirname(fileURLToPath(import.meta.url)),
+    __RELORY_RUNTIME_SHA256__,
+  );
+}
 
 type Message = {
   jsonrpc?: string;
@@ -77,9 +85,15 @@ export async function teamMcp(
         args.reusable === true
       )
         return fail('Select an authorized project and submit screened, project-only context.');
-      await assertSafe(args);
+      await (await workspaceTools(origin)).assertSafe(args);
     }
     if (input.method === 'tools/call' && input.params?.name === 'ensure_workspace') {
+      const tools = await workspaceTools(origin).catch(() => undefined);
+      if (!tools)
+        return fail(
+          'The verified workspace scanner is unavailable. A later prompt will retry. General handoffs remain available.',
+        );
+      const { normalizeManagedRepository } = tools;
       const args = input.params.arguments as Record<string, unknown> | undefined;
       if (
         !args ||
@@ -94,6 +108,8 @@ export async function teamMcp(
     const connection = await connect([endpoint]);
     if (input.method === 'tools/call' && input.params?.name === 'ensure_workspace') {
       const args = input.params.arguments as { repository: string };
+      const { managedWorkspace, workspaceConsentIdentity, workspaceChoice } =
+        await workspaceTools(origin);
       const workspace = await managedWorkspace(workspaceCwd);
       const identity = workspaceConsentIdentity(endpoint, connection.token);
       if (!workspace || workspace.repository !== args.repository)
@@ -120,26 +136,38 @@ export async function teamMcp(
         },
       };
     }
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      redirect: 'error',
-      signal: AbortSignal.timeout(
-        input.method === 'tools/call' &&
+    // Discovery is a read. Retry a stalled tunnel or transient gateway error
+    // once, within the host startup budget. Never replay a tool invocation.
+    const discovery = input.method === 'tools/list';
+    const timeout = discovery
+      ? 3000
+      : input.method === 'tools/call' &&
           ['ensure_workspace', 'send_to_teammate', 'propose_context'].includes(
             String(input.params?.name),
           )
-          ? 8000
-          : 1800,
-      ),
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json, text/event-stream',
-        Authorization: `Bearer ${connection.token}`,
-        'X-Relory-Harness': client,
-      },
-      body: JSON.stringify(input),
-    });
-    if (!response.ok || !response.body) throw Error();
+        ? 8000
+        : input.params?.name === 'list_projects'
+          ? 6500
+          : 1800;
+    const request = (ms: number) =>
+      fetch(endpoint, {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(ms),
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          Authorization: `Bearer ${connection.token}`,
+          'X-Relory-Harness': client,
+        },
+        body: JSON.stringify(input),
+      });
+    let response = await request(timeout).catch(() => undefined);
+    if (discovery && (!response || [502, 503, 504].includes(response.status))) {
+      await response?.body?.cancel().catch(() => {});
+      response = await request(4500);
+    }
+    if (!response?.ok || !response.body) throw Error();
     const chunks = [];
     let size = 0;
     for await (const chunk of response.body) {
@@ -270,7 +298,20 @@ export function launchManagedMemory(
 async function main() {
   const [, , mode, origin, client] = process.argv;
   if (!origin || !client || !providers.includes(client)) return;
+  if (typeof __RELORY_RUNTIME_SHA256__ !== 'undefined') {
+    const directory = dirname(fileURLToPath(import.meta.url));
+    await privateDirectory(directory);
+    if (
+      !['mcp', 'prompt', 'stop', 'consent-reset', 'memory-worker'].includes(mode ?? '') ||
+      !origin.startsWith('https://') ||
+      new URL(origin).origin !== origin ||
+      basename(directory) !== hash(Buffer.from(origin)).slice(0, 24)
+    )
+      return;
+  }
   if (mode === 'consent-reset') {
+    const { managedWorkspace, resetWorkspaceConsent, workspaceConsentIdentity } =
+      await workspaceTools(origin);
     const workspace = await managedWorkspace(process.cwd());
     if (!workspace) {
       process.stdout.write('No supported Git origin in this directory.\n');
@@ -288,7 +329,7 @@ async function main() {
   if (mode === 'memory-worker') {
     // Bound the worker lifetime even if a local command or remote service stalls.
     // Allow the two-minute macOS consent prompt plus bounded collection time.
-    const deadline = setTimeout(() => process.exit(0), 175000);
+    const deadline = setTimeout(() => process.exit(0), 225000);
     deadline.unref();
     const chunks: Buffer[] = [];
     let bytes = 0;
@@ -306,6 +347,7 @@ async function main() {
       }
       const endpoint = new URL('/mcp', origin).href;
       const connection = await loadManaged([endpoint]);
+      const { managedMemoryHook, workspaceConsentIdentity } = await workspaceTools(origin);
       const identity = workspaceConsentIdentity(endpoint, connection.token);
       await managedMemoryHook(
         input.mode,

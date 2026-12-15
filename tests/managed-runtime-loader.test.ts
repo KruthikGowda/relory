@@ -1,15 +1,14 @@
 import { createHash } from 'node:crypto';
-import { execFile } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { chmod, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { promisify } from 'node:util';
-import { build } from 'esbuild';
-import { afterEach, expect, test } from 'vitest';
-import { checkManagedUpdate, refreshRuntime } from '../scripts/managed-update.js';
-import { loadManagedBundle } from '../scripts/managed-runtime-loader.js';
 
-const exec = promisify(execFile);
+import { build } from 'esbuild';
+import { afterEach, expect, test, vi } from 'vitest';
+import { checkManagedUpdate, refreshRuntime } from '../scripts/managed-update.js';
+import { loadManagedBundle, loadWorkspaceTools } from '../scripts/managed-runtime-loader.js';
+
 const hash = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex');
 const folders: string[] = [];
 async function folder() {
@@ -75,41 +74,74 @@ test('rejects untrusted origins, oversized downloads and unsafe cache directorie
   ).rejects.toThrow('Unsafe');
 });
 
-test('compiled pinned loader executes the verified module as the entrypoint and rejects tampering', async () => {
-  const base = await folder();
-  const directory = join(base, hash('https://example.invalid').slice(0, 24));
+test('the compiled client can discover and send without downloading the parser, and never uses an unverified scanner', async () => {
+  const origin = 'https://example.invalid';
+  const directory = join(await folder(), hash(origin).slice(0, 24));
   await mkdir(directory, { mode: 0o700 });
-  const fixture = `import { pathToFileURL } from 'node:url';
-if (pathToFileURL(process.argv[1]).href === import.meta.url) process.stdout.write('verified entrypoint\\n');`;
+  const fixture = 'export const assertSafe = async () => {};';
   const expected = hash(fixture);
   const loader = join(directory, 'runtime.mjs');
-  const shim = join(directory, 'fetch.mjs');
-  const artifact = join(directory, 'artifact.mjs');
-  await writeFile(artifact, fixture, { mode: 0o600 });
-  await writeFile(
-    shim,
-    `import {readFile} from 'node:fs/promises';
-globalThis.fetch = async () => new Response(await readFile(${JSON.stringify(artifact)}));`,
-  );
   await build({
-    entryPoints: [resolve('scripts/managed-runtime-loader.ts')],
+    entryPoints: [resolve('scripts/team-runtime.ts')],
     bundle: true,
+    minify: true,
     platform: 'node',
     format: 'esm',
     target: 'node22',
     outfile: loader,
     define: { __RELORY_RUNTIME_SHA256__: JSON.stringify(expected) },
   });
-  const run = () =>
-    exec(
-      process.execPath,
-      ['--import', shim, loader, 'prompt', 'https://example.invalid', 'codex'],
-      { cwd: directory, timeout: 10000 },
+  expect((await readFile(loader)).length).toBeLessThan(1024 * 1024);
+  const client = await import(pathToFileURL(loader).href);
+  const requests: string[] = [];
+  let artifact = 'throw Error("tampered");';
+  vi.stubGlobal('fetch', async (url: URL | string) => {
+    const path = new URL(url).pathname;
+    requests.push(path);
+    if (path !== '/mcp') return new Response(artifact);
+    return Response.json({ result: { tools: [{ name: 'send_to_teammate' }] } });
+  });
+  try {
+    const invoke = (method: string, params: object) =>
+      client.teamMcp({ jsonrpc: '2.0', id: 2, method, params }, origin, 'codex', async () => ({
+        url: origin + '/mcp',
+        token: 'fixture',
+      }));
+    expect((await invoke('tools/list', {})).result.tools).toHaveLength(1);
+    await invoke('tools/call', { name: 'send_to_teammate', arguments: {} });
+    expect(requests).toEqual(['/mcp', '/mcp']);
+    const proposal = {
+      name: 'propose_context',
+      arguments: { project: '00000000-0000-4000-8000-000000000001' },
+    };
+    expect((await invoke('tools/call', proposal)).error).toBeDefined();
+    expect(requests.slice(2)).toEqual(['/relory-runtime-bundle.mjs']);
+    artifact = fixture;
+    expect((await invoke('tools/call', proposal)).result).toBeDefined();
+    expect(requests.slice(3)).toEqual(['/relory-runtime-bundle.mjs', '/mcp']);
+    let attempts = 0;
+    vi.stubGlobal('fetch', async () => {
+      if (++attempts === 1) return new Response(null, { status: 503 });
+      return Response.json({ result: { tools: [{ name: 'send_to_teammate' }] } });
+    });
+    expect((await invoke('tools/list', {})).result.tools).toHaveLength(1);
+    expect(attempts).toBe(2);
+    attempts = 0;
+    await invoke('tools/call', { name: 'send_to_teammate', arguments: {} });
+    expect(attempts).toBe(1);
+    attempts = 0;
+    vi.stubGlobal('fetch', async () => {
+      attempts++;
+      return new Response(null, { status: 401 });
+    });
+    expect((await invoke('tools/list', {})).result.tools).toHaveLength(0);
+    expect(attempts).toBe(1);
+    await expect(loadWorkspaceTools('https://other.invalid', directory, expected)).rejects.toThrow(
+      'origin',
     );
-  expect((await run()).stdout).toBe('verified entrypoint\n');
-  await rm(join(directory, 'runtime-' + expected + '.mjs'));
-  await writeFile(artifact, "process.stdout.write('unverified')");
-  expect((await run()).stdout).toBe('{}\n');
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test('a missed daily update is recovered only inside the matching installation and successful checks are throttled', async () => {
@@ -119,7 +151,7 @@ test('a missed daily update is recovered only inside the matching installation a
   await mkdir(root, { recursive: true, mode: 0o700 });
   folders.push(root);
   const runtime = join(root, 'runtime.mjs');
-  const entry = join(root, 'runtime-' + hash('fixture') + '.mjs');
+  const entry = runtime;
   await writeFile(runtime, 'previous', { mode: 0o600 });
   const calls: string[] = [];
   const next = Buffer.from('next version');
@@ -130,7 +162,7 @@ test('a missed daily update is recovered only inside the matching installation a
       return path.endsWith('.json') ? Buffer.from(JSON.stringify({ sha256: hash(next) })) : next;
     });
   await checkManagedUpdate(entry, 'https://other.example.test', refresh);
-  await checkManagedUpdate(runtime, origin, refresh);
+  await checkManagedUpdate(join(root, 'other.mjs'), origin, refresh);
   expect(calls).toEqual([]);
   await expect(
     checkManagedUpdate(entry, origin, async () => {

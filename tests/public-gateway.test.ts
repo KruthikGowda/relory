@@ -1,5 +1,6 @@
 import { test, expect } from 'vitest';
 import { createServer, request as httpRequest } from 'node:http';
+import { gunzipSync } from 'node:zlib';
 import { buildPublicGateway } from '../apps/gateway/src/index.js';
 test('public ingress forwards only MCP/Stop and never admin, database, spoofed origins or forwarded identities', async () => {
   const seen: { url: string; headers: Record<string, unknown> }[] = [];
@@ -138,6 +139,31 @@ test('dashboard workspace reviews and record routes are method-scoped and runtim
     expect(await call('/relory-runtime-bundle.mjs', 'GET')).toBe(200);
     expect(seen.at(-1)?.path).toBe('/relory-runtime-bundle.mjs');
     expect(await call('/relory-runtime-bundle.mjs', 'HEAD')).toBe(200);
+    const download = (path: string, encoding: string) =>
+      new Promise<{ encoding?: string | undefined; body: Buffer }>((done, reject) => {
+        httpRequest(
+          originForGateway + path,
+          { headers: { host: 'pilot.example.test', 'accept-encoding': encoding, cookie } },
+          (res) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (chunk) => chunks.push(chunk));
+            res.on('end', () =>
+              done({ encoding: res.headers['content-encoding'], body: Buffer.concat(chunks) }),
+            );
+            res.on('error', reject);
+          },
+        )
+          .on('error', reject)
+          .end();
+      });
+    const originForGateway = 'http://127.0.0.1:' + b.port;
+    for (const path of ['/relory-runtime-bundle.mjs', '/relory-runtime.mjs']) {
+      const compressed = await download(path, 'gzip, deflate');
+      expect(compressed.encoding).toBe('gzip');
+      expect(gunzipSync(compressed.body).toString()).toBe('{}');
+      expect((await download(path, 'gzip;q=0')).encoding).toBeUndefined();
+    }
+    expect((await download('/admin/snapshot', 'gzip')).encoding).toBeUndefined();
     expect(await call('/relory-runtime-bundle.mjs', 'POST', browser)).toBe(404);
     expect(await call('/admin/workspace-reviews', 'GET')).toBe(401);
     expect(await call('/admin/workspace-reviews', 'GET', { cookie })).toBe(200);

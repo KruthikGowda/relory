@@ -78,6 +78,8 @@ A general teammate note can use the default route without a project. Use the exa
 
 Managed clients check for updates daily. After this release reaches a Mac, prompt workers also check for newer versions in the background, with an hour between successful checks. On an older installation, the teammate can start the existing update job immediately in Terminal with `launchctl kickstart "gui/$(id -u)/com.relory.managed-update"`. Reconnect the agent to refresh its cached tools. Open the repository and approve the local dialog if prompted. A new setup request is unnecessary for a working managed connection. A declined workspace stays private.
 
+Tool discovery, inbox reads and general handoffs run in the small managed client. A detached prompt worker downloads the larger, digest-verified workspace scanner from the same origin and caches it privately. Registration and memory proposals require the scanner. If its download fails, a later prompt retries without disabling general handoffs. The gateway can gzip both public runtime scripts. Size and digest checks apply to the decoded bytes.
+
 Operators can distinguish rejected tool arguments (`mcp.invalid.send_to_teammate` or `mcp.invalid.ensure_workspace`) from delivery and registration outcomes. The event log never needs the message, repository path or submitted arguments.
 
 ## Sharing across teams

@@ -1,15 +1,14 @@
+import type * as WorkspaceTools from './managed-workspace-tools.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, open, rename, unlink, realpath } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createInterface } from 'node:readline';
+import { lstat, open, rename, unlink } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
-declare const __RELORY_RUNTIME_SHA256__: string;
 const limit = 8 * 1024 * 1024;
 const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
-async function privateDirectory(path: string) {
+export async function privateDirectory(path: string) {
   const info = await lstat(path);
   if (
     !info.isDirectory() ||
@@ -59,7 +58,7 @@ export async function loadManagedBundle(
   const response = await fetchFile(new URL('/relory-runtime-bundle.mjs', url), {
     redirect: 'error',
     credentials: 'omit',
-    signal: AbortSignal.timeout(10000),
+    signal: AbortSignal.timeout(45_000),
   });
   if (!response.ok || !response.body || response.redirected) throw Error('Runtime unavailable');
   const chunks: Uint8Array[] = [];
@@ -94,70 +93,10 @@ export async function loadManagedBundle(
   return target;
 }
 
-async function offline() {
-  if (process.argv[2] !== 'mcp') {
-    process.stdout.write('{}\n');
-    return;
-  }
-  const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
-  for await (const line of lines) {
-    try {
-      const input = JSON.parse(line);
-      if (input.jsonrpc !== '2.0' || input.id === undefined) continue;
-      const result =
-        input.method === 'initialize'
-          ? {
-              protocolVersion: input.params?.protocolVersion ?? '2025-11-25',
-              capabilities: { tools: {} },
-              serverInfo: { name: 'relory', version: '1.0.0' },
-            }
-          : input.method === 'tools/list'
-            ? { tools: [] }
-            : input.method === 'ping'
-              ? {}
-              : undefined;
-      process.stdout.write(
-        JSON.stringify(
-          result
-            ? { jsonrpc: '2.0', id: input.id, result }
-            : {
-                jsonrpc: '2.0',
-                id: input.id,
-                error: {
-                  code: -32000,
-                  message: 'Relory is unavailable. Continue without shared context.',
-                },
-              },
-        ) + '\n',
-      );
-    } catch {
-      /* Ignore malformed input without logging it. */
-    }
-  }
+/** Workspace operations need the pinned parser and content scanner. */
+export async function loadWorkspaceTools(origin: string, directory: string, expected: string) {
+  if (basename(directory) !== digest(Buffer.from(origin)).slice(0, 24))
+    throw Error('Runtime origin does not match the installed endpoint');
+  const target = await loadManagedBundle(origin, directory, expected);
+  return import(pathToFileURL(target).href) as Promise<typeof WorkspaceTools>;
 }
-
-async function main() {
-  if (
-    !['mcp', 'prompt', 'stop', 'consent-reset'].includes(process.argv[2] ?? '') ||
-    !['claude', 'codex', 'gemini', 'pi', 'opencode'].includes(process.argv[4] ?? '')
-  )
-    return;
-  try {
-    const directory = dirname(fileURLToPath(import.meta.url));
-    const origin = process.argv[3]!;
-    // The installer names its private directory with this origin fingerprint.
-    if (basename(directory) !== digest(Buffer.from(origin)).slice(0, 24))
-      throw Error('Runtime origin does not match the installed endpoint');
-    const target = await loadManagedBundle(origin, directory, __RELORY_RUNTIME_SHA256__);
-    // The verified module owns its normal CLI entrypoint and receives the original arguments.
-    process.argv[1] = target;
-    await import(pathToFileURL(target).href);
-  } catch {
-    await offline();
-  }
-}
-if (
-  process.argv[1] &&
-  (await realpath(process.argv[1]).catch(() => undefined)) === fileURLToPath(import.meta.url)
-)
-  void main().catch(() => {});

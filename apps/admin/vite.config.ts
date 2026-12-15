@@ -18,8 +18,7 @@ export default defineConfig({
           target: 'node22',
           write: false,
         });
-        const runtime = await build({
-          entryPoints: [script('team-runtime.ts')],
+        const options = {
           bundle: true,
           minify: true,
           platform: 'node',
@@ -30,17 +29,17 @@ export default defineConfig({
           banner: {
             js: "import { createRequire as makeHookRequire } from 'node:module'; import { fileURLToPath as hookFileURLToPath } from 'node:url'; import { dirname as hookDirname } from 'node:path'; const require = makeHookRequire(import.meta.url); const __filename = hookFileURLToPath(import.meta.url); const __dirname = hookDirname(__filename);",
           },
+        } as const;
+        const runtime = await build({
+          ...options,
+          entryPoints: [script('managed-workspace-tools.ts')],
         });
         const bytes = runtime.outputFiles[0]!.contents;
         if (bytes.length > 8 * 1024 * 1024) throw Error('Managed runtime exceeds download limit');
         const sha256 = createHash('sha256').update(bytes).digest('hex');
         const loader = await build({
-          entryPoints: [script('managed-runtime-loader.ts')],
-          bundle: true,
-          platform: 'node',
-          format: 'esm',
-          target: 'node22',
-          write: false,
+          ...options,
+          entryPoints: [script('team-runtime.ts')],
           define: { __RELORY_RUNTIME_SHA256__: JSON.stringify(sha256) },
         });
         if (loader.outputFiles[0]!.contents.length > 1024 * 1024)
