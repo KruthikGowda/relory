@@ -1,3 +1,4 @@
+import { contextGraph } from './context-graph.js';
 import { ExplorationControl } from './exploration-control.js';
 import { deriveCredentialSuccessor } from '../../domain/src/credential-renewal.js';
 import { DirectCompose } from './direct-compose.js';
@@ -1217,14 +1218,11 @@ export class ContextService {
           context.push(preview);
         else pack.truncated = true;
       }
-    const bytes = Buffer.byteLength(
-      JSON.stringify({
-        context,
-        overlapping_work: pack.overlapping_work,
-        related_context: pack.related_context,
-      }),
-    );
-    return { ...pack, context, budget: { max_bytes: input.max_bytes, selected_bytes: bytes } };
+    return {
+      ...pack,
+      context,
+      ...contextGraph(context, pack.overlapping_work, related, input.max_bytes),
+    };
   }
 
   async getContext(p: Principal, input: GetContext, nativeCompleteBytes?: number): Promise<Row> {
@@ -1321,15 +1319,23 @@ export class ContextService {
         else if (selectedRelated.length > 0) selectedRelated.pop();
         else context.pop();
       }
-      const bytes = selectedBytes();
+      const projected = {
+        results: selectedRelated,
+        truncated: related.truncated || selectedRelated.length < related.results.length,
+      };
+      // Native hydration can drop or replace previews. Derive its graph later.
+      const projection =
+        nativeCompleteBytes === undefined
+          ? contextGraph(context, selectedWork, projected, input.max_bytes)
+          : {
+              related_context: projected,
+              budget: { max_bytes: input.max_bytes, selected_bytes: selectedBytes() },
+            };
       return {
         project_revision: String(end.revision),
         context,
         overlapping_work: selectedWork,
-        related_context: {
-          results: selectedRelated,
-          truncated: related.truncated || selectedRelated.length < related.results.length,
-        },
+        ...projection,
         truncated:
           Boolean(searched.truncated) ||
           context.length < (searched.results as Row[]).length ||
@@ -1337,7 +1343,6 @@ export class ContextService {
           selectedRelated.length < related.results.length ||
           workRows.length > work.length,
         resync_required: false,
-        budget: { max_bytes: input.max_bytes, selected_bytes: bytes },
         freshness: 'database_current',
         source_context_access: end.source_context_access,
         source_context_freshness: end.source_context_freshness,

@@ -276,3 +276,89 @@ test('inventory pages bind project, order, continuation and snapshot', async () 
     ),
   ).rejects.toThrow();
 });
+
+test('only current same-project evidence creates links and personal edits stay private', async () => {
+  const f = await fixture();
+  try {
+    const peer = { ...candidate, id: randomUUID(), version: 7 };
+    const otherProject = { id: randomUUID(), name: 'Other scope' };
+    const outside = { ...candidate, id: randomUUID(), project_id: otherProject.id };
+    const all = [candidate, peer, outside];
+    const destinations = [project, otherProject];
+    const source = (record: { id: string; project_id: string; version: number }) =>
+      Promise.resolve({
+        ...body,
+        id: record.id,
+        version: record.version,
+        provider_project_id: record.project_id,
+        title: record.id === peer.id ? 'Related contract' : 'Current decision',
+        content:
+          'Changes to WidgetPanel in src/panels/WidgetPanel.tsx under TEST-149.\n<!-- Relory suggested links -->\n![[do-not-embed]]',
+      });
+    const result = await projectCache(f.vault, f.state, destinations, all, source, now);
+    expect(result.links).toBe(2);
+    const first = await readFile(f.imported, 'utf8');
+    expect(first).toContain(`[[relory/${project.id}/${peer.id}|Related contract]]`);
+    expect(first).toContain('v7');
+    expect(first).not.toContain(outside.id);
+    expect(first).toContain('![[do-not-embed]]\n```');
+    expect(first.split('## Related memories')).toHaveLength(2);
+    await writeFile(f.edit, 'Private local correction', { mode: 0o600 });
+    const index = join(f.vault, 'relory', 'Relory memories.md');
+    const noReads = async () => {
+      throw Error('unexpected read');
+    };
+    await projectCache(f.vault, f.state, destinations, all, noReads, now + 1000);
+    expect(await readFile(f.imported, 'utf8')).toBe(first);
+    const overview = await readFile(index, 'utf8');
+    expect(overview).toContain('## My edits on this Mac');
+    expect(overview).not.toContain('Private local correction');
+    expect(await readFile(f.state, 'utf8')).not.toContain('Private local correction');
+    expect(
+      (
+        await projectCache(
+          f.vault,
+          f.state,
+          destinations,
+          [candidate, outside],
+          noReads,
+          now + 2000,
+        )
+      ).links,
+    ).toBe(0);
+    expect(await readFile(f.imported, 'utf8')).not.toContain(peer.id);
+    expect(await readFile(index, 'utf8')).not.toContain(peer.id);
+    await projectCache(f.vault, f.state, [], [], noReads, now + 3000);
+    expect(await readFile(index, 'utf8')).not.toContain(candidate.id);
+    expect(await readFile(f.edit, 'utf8')).toBe('Private local correction');
+  } finally {
+    await f.done();
+  }
+});
+
+test('removing a generated cache file refreshes it by exact ID without touching local notes', async () => {
+  const f = await fixture();
+  try {
+    await projectCache(f.vault, f.state, [project], [candidate], async () => body, now);
+    await rm(f.imported);
+    await writeFile(f.edit, 'My personal context', { mode: 0o600 });
+    let reads = 0;
+    await projectCache(
+      f.vault,
+      f.state,
+      [project],
+      [candidate],
+      async (item) => {
+        expect(item.id).toBe(candidate.id);
+        reads++;
+        return body;
+      },
+      now + 1000,
+    );
+    expect(reads).toBe(1);
+    expect(await readFile(f.imported, 'utf8')).toContain(body.content);
+    expect(await readFile(f.edit, 'utf8')).toBe('My personal context');
+  } finally {
+    await f.done();
+  }
+});

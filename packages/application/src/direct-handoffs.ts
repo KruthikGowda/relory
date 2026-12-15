@@ -115,15 +115,23 @@ export const sendToTeammateSchema = z.discriminatedUnion('delivery', [
       .string()
       .trim()
       .min(1)
-      .max(700)
+      .max(32000)
       .refine(
         (v) =>
-          Buffer.byteLength(v, 'utf8') <= 1000 &&
-          [...v].every((c) => c.charCodeAt(0) >= 32 && c.charCodeAt(0) !== 127),
+          Buffer.byteLength(v, 'utf8') <= 32000 &&
+          [...v].every((c) => {
+            const code = c.charCodeAt(0);
+            return (
+              code === 9 ||
+              code === 10 ||
+              code === 13 ||
+              (code >= 32 && !(code >= 127 && code <= 159))
+            );
+          }),
       )
       .optional()
       .describe(
-        'Short user-authored coordination text only. Exclude source excerpts, files, logs, credentials and private details.',
+        'User-authored coordination text for one person, up to 32,000 UTF-8 bytes. Multiline text is allowed. Exclude source excerpts, files, logs, credentials and private details.',
       ),
     memory_ref: sharedSourceSchema
       .optional()
@@ -303,7 +311,7 @@ export class DirectHandoffs {
       return row;
     }
     const rows = (mode === 'inbox' ? row.handoffs : row.templates) as Row[];
-    while (rows.length > 1 && Buffer.byteLength(JSON.stringify(row)) > 15000) {
+    while (rows.length > 1 && Buffer.byteLength(JSON.stringify(row)) > 48000) {
       rows.pop();
       row.has_more = true;
     }
@@ -351,7 +359,7 @@ export class DirectHandoffs {
     }
     if (mode === 'inbox') row.recipient_action_policy = recipientActionPolicy;
     // Keep the full MCP result below the ordinary ContextService output budget.
-    while (rows.length > 1 && Buffer.byteLength(JSON.stringify(row)) > 16000) {
+    while (rows.length > 1 && Buffer.byteLength(JSON.stringify(row)) > 48000) {
       rows.pop();
       row.has_more = true;
     }

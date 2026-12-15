@@ -140,7 +140,16 @@ export function buildPublicGateway(
         send(res, 415, 'UNSUPPORTED_ENCODING');
         return;
       }
-      const limit = url === '/admin/direct-compose/send' ? 20000 : consoleRoute ? 1024 : 32768;
+      // Long direct handoffs are capped by the organization MCP application at
+      // 32,000 UTF-8 bytes; only that JSON transport gets escaping headroom.
+      const limit =
+        url === '/admin/direct-compose/send'
+          ? 20000
+          : consoleRoute
+            ? 1024
+            : url === '/mcp'
+              ? 65536
+              : 32768;
       if (Number(req.headers['content-length'] ?? 0) > limit) {
         send(res, 413, 'REQUEST_TOO_LARGE');
         return;

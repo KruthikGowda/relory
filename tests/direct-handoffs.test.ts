@@ -771,6 +771,109 @@ test('free-text draft reaches only the named recipient after exact operator appr
   expect(logs.join('')).not.toContain(reply.note);
 }, 90000);
 
+test('long individual handoffs preserve multiline bytes, retries, grants, and mailbox pagination', async () => {
+  const longRecipient = randomUUID();
+  const longToken = newToken();
+  const longRoute = randomUUID();
+  await f.owner.query('INSERT INTO app.subjects(id,organization_id) VALUES($1,$2)', [
+    longRecipient,
+    f.org,
+  ]);
+  await f.owner.query(
+    "INSERT INTO app.organization_memberships(organization_id,subject_id,role) VALUES($1,$2,'contributor')",
+    [f.org, longRecipient],
+  );
+  await f.owner.query(
+    "INSERT INTO app.operator_subject_profiles(organization_id,subject_id,display_name,username) VALUES($1,$2,'Long Handoff Recipient','long-handoff')",
+    [f.org, longRecipient],
+  );
+  await f.owner.query("INSERT INTO app.memberships VALUES($1,$2,$3,'contributor')", [
+    f.org,
+    f.consumer,
+    longRecipient,
+  ]);
+  await credentials(longRecipient, f.org, longToken, ['context:read', 'work:write']);
+  await f.owner.query(
+    `INSERT INTO app.direct_handoff_routes
+      (id,organization_id,sender_id,recipient_id,source_project_id,destination_project_id,template_name,approved_request,update_environments)
+      VALUES($1,$2,$3,$4,$5,$6,'Long coordination','Long coordination request',ARRAY['staging'])`,
+    [longRoute, f.org, f.subject, longRecipient, f.project, f.consumer],
+  );
+
+  const line = 'handoff line\n';
+  const makeNote = (bytes: number, suffix: string) =>
+    line.repeat(1800) + suffix + 'x'.repeat(bytes - Buffer.byteLength(line.repeat(1800) + suffix));
+  const firstNote = makeNote(24000, 'first\n');
+  const secondNote = makeNote(24000, 'second\n');
+  const first = {
+    recipient: 'long-handoff',
+    delivery: 'message',
+    project_id: f.project,
+    request_id: randomUUID(),
+    note: firstNote,
+  };
+  const sentFirst = await call(senderToken, 'send_to_teammate', first);
+  expect(sentFirst).toMatchObject({ error: false, stage: 'requested' });
+  expect(
+    (
+      await f.owner.query('SELECT app.effective_project_role($1,$2) AS role', [
+        f.project,
+        longRecipient,
+      ])
+    ).rows[0]?.role,
+  ).toBe('reader');
+
+  const sentSecond = await call(senderToken, 'send_to_teammate', {
+    ...first,
+    request_id: randomUUID(),
+    note: secondNote,
+  });
+  expect(sentSecond).toMatchObject({ error: false, stage: 'requested' });
+  expect(await call(senderToken, 'send_to_teammate', first)).toMatchObject({
+    id: sentFirst.id,
+    stage: 'requested',
+  });
+  expect(
+    await call(senderToken, 'send_to_teammate', { ...first, note: firstNote.slice(0, -1) }),
+  ).toMatchObject({ error: true, code: 'HANDOFF_CONFLICT' });
+
+  const page = await read(longToken);
+  expect(page.has_more).toBe(true);
+  expect(page.next_cursor).toBe(sentSecond.id);
+  expect(page.handoffs).toContainEqual(
+    expect.objectContaining({ id: sentSecond.id, coordination_note: secondNote }),
+  );
+  const older = await call(longToken, 'handoff_inbox', { before: page.next_cursor });
+  expect(older.handoffs).toContainEqual(
+    expect.objectContaining({ id: sentFirst.id, coordination_note: firstNote }),
+  );
+
+  const exact = makeNote(32000, 'exact\n');
+  const exactSend = { ...first, request_id: randomUUID(), note: exact };
+  const exactReceipt = await call(senderToken, 'send_to_teammate', exactSend);
+  expect(exactReceipt).toMatchObject({ error: false, stage: 'requested' });
+  expect(await read(longToken)).toMatchObject({
+    handoffs: expect.arrayContaining([
+      expect.objectContaining({ id: exactReceipt.id, coordination_note: exact }),
+    ]),
+  });
+  expect(
+    await call(senderToken, 'send_to_teammate', { ...exactSend, note: exact + 'x' }),
+  ).toMatchObject({
+    error: true,
+    code: 'INVALID_INPUT',
+  });
+  for (const control of [String.fromCharCode(127), String.fromCharCode(128)]) {
+    expect(
+      await call(senderToken, 'send_to_teammate', {
+        ...exactSend,
+        request_id: randomUUID(),
+        note: 'safe' + control,
+      }),
+    ).toMatchObject({ error: true, code: 'INVALID_INPUT' });
+  }
+});
+
 test('an explicit route supersedes a default and disabling it cannot restore the default', async () => {
   const person = randomUUID(),
     token = newToken(),

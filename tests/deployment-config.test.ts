@@ -171,8 +171,8 @@ describe('production Compose security boundary', () => {
     const bodyLimits = [...caddy.matchAll(/^\s*max_size (\d+)KiB$/gm)].map(
       (match) => Number(match[1]) * 1024,
     );
-    expect(bodyLimits).toEqual([128 * 1024, 32 * 1024]);
-    expect(caddy.match(/header_up Host context\.internal\.example/g)).toHaveLength(2);
+    expect(bodyLimits).toEqual([128 * 1024, 64 * 1024, 32 * 1024]);
+    expect(caddy.match(/header_up Host context\.internal\.example/g)).toHaveLength(3);
     expect(caddy).not.toMatch(/^\s*log(?:\s|\{|$)/m);
     expect(caddy).not.toContain('log_append');
   });

@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import { mkdtemp, mkdir, writeFile, rm, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { managedMemoryHook } from '../scripts/managed-memory.js';
 import { managedWorkspace, normalizeManagedRepository } from '../scripts/workspace-remote.js';
 import { teamMcp } from '../scripts/team-runtime.js';
@@ -50,10 +50,16 @@ test('normalizes credential-free GitHub and GitLab HTTPS and SSH remotes', () =>
   expect(normalizeManagedRepository('https://GitHub.com/Example/Widget.git')).toBe(
     'github.com/example/widget',
   );
+  expect(normalizeManagedRepository('https://GitHub.com/Example/Widget.git/')).toBe(
+    'github.com/example/widget',
+  );
   expect(normalizeManagedRepository('git@GitLab.example.com:Group/Sub/Widget.git')).toBe(
     'gitlab.example.com/group/sub/widget',
   );
   expect(normalizeManagedRepository('ssh://git@github.com/Example/Widget.git')).toBe(
+    'github.com/example/widget',
+  );
+  expect(normalizeManagedRepository('ssh://git@github.com:22/Example/Widget.git')).toBe(
     'github.com/example/widget',
   );
   for (const remote of [
@@ -64,8 +70,103 @@ test('normalizes credential-free GitHub and GitLab HTTPS and SSH remotes', () =>
     'file:///workspace/example/widget',
     '/workspace/example/widget',
     'git@github.com:example/%2e%2e/widget',
+    'ssh://git@github.com:2222/example/widget.git',
   ])
     expect(normalizeManagedRepository(remote)).toBeUndefined();
+});
+
+test('retries idempotent registration after transient worker responses', async () => {
+  const f = await fixture();
+  const calls: string[] = [];
+  let attempts = 0;
+  const input = { cwd: f.cwd };
+  await managedMemoryHook(
+    'prompt',
+    input,
+    'identity-fixture',
+    async (name) => {
+      calls.push(name);
+      attempts++;
+      return attempts < 3
+        ? reply({ status: 'error', code: 'SERVICE_UNAVAILABLE' })
+        : reply({ status: 'ok', project: { id: project } });
+    },
+    { directory: f.directory, consent: async () => true },
+  );
+  expect(calls).toEqual(['ensure_workspace', 'ensure_workspace', 'ensure_workspace']);
+});
+
+test('does not retry application or JSON-RPC registration denials', async () => {
+  for (const denied of [
+    {
+      result: {
+        isError: true,
+        content: [{ type: 'text', text: JSON.stringify({ status: 'error', code: 'FORBIDDEN' }) }],
+      },
+    },
+    { error: { code: -32000, message: 'Not authorized' } },
+  ]) {
+    const f = await fixture();
+    let calls = 0;
+    await managedMemoryHook(
+      'prompt',
+      { cwd: f.cwd },
+      'identity-fixture',
+      async () => {
+        calls++;
+        return denied;
+      },
+      { directory: f.directory, consent: async () => true },
+    );
+    expect(calls).toBe(1);
+  }
+});
+
+test('retries transient teamMcp registration transport and recovers after gateway failures', async () => {
+  const f = await fixture();
+  const origin = 'https://registration.example.invalid';
+  const token = 'ctx_' + 'a'.repeat(43);
+  const endpoint = origin + '/mcp';
+  const repository = 'github.com/example/widget';
+  await workspaceConsent(repository, workspaceConsentIdentity(endpoint, token), {
+    prompt: async () => true,
+  });
+  try {
+    for (const failure of [502, 503, 504, 'throw'] as const) {
+      let attempts = 0;
+      vi.stubGlobal('fetch', async () => {
+        attempts++;
+        if (attempts === 1) {
+          if (failure === 'throw') throw Error('synthetic network failure');
+          return new Response(null, { status: failure });
+        }
+        return Response.json({
+          result: {
+            content: [
+              { type: 'text', text: JSON.stringify({ status: 'ok', project: { id: project } }) },
+            ],
+          },
+        });
+      });
+      await managedMemoryHook(
+        'prompt',
+        { cwd: f.cwd },
+        workspaceConsentIdentity(endpoint, token),
+        (name, args) =>
+          teamMcp(
+            { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } },
+            origin,
+            'codex',
+            async () => ({ url: endpoint, token }),
+            f.cwd,
+          ),
+        { consent: async () => true },
+      );
+      expect(attempts).toBe(2);
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test('captures screened declarations, retries only after verification and deduplicates receipts', async () => {
@@ -145,7 +246,7 @@ test('does not select another project without a valid origin or reuse a differen
     directory: f.directory,
     consent: async () => true,
   });
-  expect(calls).toEqual(['ensure_workspace']);
+  expect(calls).toEqual(['ensure_workspace', 'ensure_workspace', 'ensure_workspace']);
   await f.git('remote', 'remove', 'origin');
   calls.length = 0;
   await managedMemoryHook('prompt', input, 'identity-one', call, {

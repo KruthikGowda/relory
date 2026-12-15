@@ -5,11 +5,22 @@
 # Requires Caddy v2.10+ for the experimental request_body max_size directive.
 context.internal.example {
 	# Do not enable request access logging: publication bodies and credentials are sensitive.
-	# The API's default body limit is 32 KiB; the signed webhook route allows 128 KiB.
+	# The API's default body limit is 32 KiB; organization MCP allows 64 KiB for
+	# JSON-wrapped 32,000-byte handoffs; the signed webhook route allows 128 KiB.
 	@gitlab_webhooks path /integrations/gitlab/*
 	handle @gitlab_webhooks {
 		request_body {
 			max_size 128KiB
+		}
+		reverse_proxy api:3000 {
+			# The application validates this exact public Host. Do not forward arbitrary hosts.
+			header_up Host context.internal.example
+		}
+	}
+	@organization_mcp path /mcp
+	handle @organization_mcp {
+		request_body {
+			max_size 64KiB
 		}
 		reverse_proxy api:3000 {
 			# The application validates this exact public Host. Do not forward arbitrary hosts.

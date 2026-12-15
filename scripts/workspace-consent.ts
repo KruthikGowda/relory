@@ -96,8 +96,12 @@ main().catch(() => {});
 `;
 
 /** Inspect only the decision for this Mac, credential and remote. */
-export async function workspaceChoice(repository: string, identity: string) {
-  const p = location(repository, identity, {});
+export async function workspaceChoice(
+  repository: string,
+  identity: string,
+  options: Pick<Options, 'directory'> = {},
+) {
+  const p = location(repository, identity, options);
   await privateDirectory(p.directory);
   return decisionAt(p.decision, p.key);
 }
@@ -118,7 +122,8 @@ export async function workspaceConsent(
     if (options.prompt) {
       const answer = await options.prompt(repository);
       if (answer === undefined) return false;
-      const file = await open(p.decision, 'wx', 0o600);
+      const file = await open(p.decision, 'wx', 0o600).catch(() => undefined);
+      if (!file) return (await decisionAt(p.decision, p.key)) === true;
       try {
         await file.writeFile(
           JSON.stringify({ version: 1, key: p.key, decision: answer ? 'yes' : 'no' }),
@@ -131,8 +136,10 @@ export async function workspaceConsent(
     }
     if (process.platform !== 'darwin') return false;
     const nonce = randomUUID();
-    const lock = await open(p.pending, 'wx', 0o600).catch(() => undefined);
+    let lock = await open(p.pending, 'wx', 0o600).catch(() => undefined);
     if (!lock) {
+      const decided = await decisionAt(p.decision, p.key);
+      if (decided !== undefined) return decided;
       // A crashed worker may leave a lock. Expire it only after its dialog deadline.
       const info = await lstat(p.pending).catch(() => undefined);
       if (
@@ -143,7 +150,10 @@ export async function workspaceConsent(
         Date.now() - info.mtimeMs > 180000
       )
         await unlink(p.pending).catch(() => undefined);
-      return false;
+      // A stale lock should not force the developer to wait for another hook;
+      // race-safe creation below either wins the prompt or fails closed.
+      lock = await open(p.pending, 'wx', 0o600).catch(() => undefined);
+      if (!lock) return (await decisionAt(p.decision, p.key)) === true;
     }
     try {
       await lock.writeFile(nonce);

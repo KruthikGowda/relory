@@ -221,7 +221,7 @@ export async function buildApp(options: AppOptions) {
   app.get('/health/live', async () => ({ status: 'ok' }));
   app.get('/health/ready', async (_request, reply) => {
     try {
-      const result = await options.db.query('SELECT app.health_ready_090() AS ready');
+      const result = await options.db.query('SELECT app.health_ready_091() AS ready');
       if (result.rows[0]?.ready !== true) throw new Error('Service not ready');
       return { status: 'ok' };
     } catch {
@@ -325,7 +325,7 @@ export async function buildApp(options: AppOptions) {
       const outcome = await limiter(request);
       if (!outcome.isAllowed && outcome.isExceeded) throw new AppError('RATE_LIMITED', 429);
     });
-    organizationRoutes.post('/mcp', async (request, reply) => {
+    organizationRoutes.post('/mcp', { bodyLimit: 65536 }, async (request, reply) => {
       await serveOrganizationMcp(service, identities.get(request)!, request, reply);
     });
     for (const [route, operation] of [

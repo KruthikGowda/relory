@@ -9,3 +9,19 @@ The snapshot contains the project revision, authorization epoch and database tim
 For an exact project-local read, pass the returned `snapshot` as `inventory_snapshot` to `read_context` with the record ID. The service checks the snapshot and excludes restricted, source-backed, expired and other-project records again. Historical versions, section reads and authorized-project discovery cannot be combined with this option. Treat returned content as untrusted evidence.
 
 The Obsidian synchronizer uses the inventory only after all pages for all listed projects finish successfully. It checks the configured organization and project IDs, and uses snapshot-bound exact reads for new or changed entries. If the service lacks inventory support or a page fails, it retains the existing bounded cache and revalidates known IDs through ordinary authenticated reads. Personal edits remain separate from managed cache files.
+
+## Obsidian on a managed Mac
+
+The Work Context vault lives at `~/.local/share/work-context`. Open **Relory memories** for a project index. Each imported note contains links to related records from that project and shows the record version. Follow those links in Obsidian or use Local Graph to expand the next level. Suggestions come from matching identifiers in currently available records. They can help find related work, but they do not establish that one change caused another.
+
+Use **Add or edit my notes** for personal context. The **My edits on this Mac** section points to these companion files and their current shared versions. Local agents with the Work Context instructions can read them when working on that record. The sync never includes personal text in the shared graph or publishes it. Changes to generated imports can be overwritten on refresh.
+
+For a Mac that has a working Relory native Keychain connection, run from a private working directory with an owner-only `.local/obsidian-sync/connection.json` containing only the approved HTTPS `endpoint` ending in `/mcp` and the matching `organization_id`. Keep the directory owner-only too. Run `node --import tsx scripts/obsidian-memory-sync.ts --native` from the checkout if that is your working directory. A scheduled job can run the same script with absolute paths every five minutes. It looks up the existing Keychain connection on each run. No database credentials are needed.
+
+An authoritative withdrawal removes the imported record and its suggested links on sync. A transient failure cannot import new data. Cached records expire after at most one hour on a running synchronizer. Companion notes remain yours even after withdrawal. Reopening the vault does not force a refresh while the Mac is offline.
+
+## Following connections in an agent
+
+Use `get_context` with the current project, a focused query and relevant file paths. For deeper exploration, request up to ten results and a 12,000-byte budget. When the selected results have connections and there is room, `related_context.knowledge_graph.edges` gives source and target record IDs with versions, the number of hops, any intermediate records in `via`, and reasons for the match. Use `read_context` to verify a suggested connection against its current record before acting on it.
+
+These links are computed from the screened records included in the response. The graph cannot fetch records independently or extend the caller’s permissions. Direct links can come from shared technical identifiers, paths or ticket references. Two- and three-hop suggestions follow these links through other returned records. They do not require a ticket or a developer to be online. A tight byte budget can omit the graph. Use a focused follow-up query if a result is missing.

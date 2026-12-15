@@ -10,14 +10,19 @@ export function normalizeManagedRepository(raw: string): string | undefined {
   if (/[\\%?#\p{Cc}]/u.test(input) || /(?:^|\/)\.{1,2}(?:\/|$)/.test(input)) return;
   let host: string, path: string;
   try {
-    if (input.startsWith('https://') || input.startsWith('ssh://')) {
+    // HTTPS is the normal provider URL. SSH is also common for GitHub/GitLab;
+    // only its standard port is accepted so an arbitrary endpoint cannot be
+    // smuggled into the scope.
+    const scheme = input.slice(0, input.indexOf('://')).toLowerCase();
+    if (scheme === 'https' || scheme === 'ssh') {
       const url = new URL(input);
+      const standardPort = scheme === 'ssh' ? '22' : '';
       if (
         url.search ||
         url.hash ||
-        url.port ||
+        (url.port && url.port !== standardPort) ||
         url.password ||
-        (url.protocol === 'https:' ? Boolean(url.username) : url.username !== 'git')
+        (scheme === 'https' ? Boolean(url.username) : url.username !== 'git')
       )
         return;
       host = url.hostname;
@@ -32,7 +37,7 @@ export function normalizeManagedRepository(raw: string): string | undefined {
     return;
   }
   host = host.toLowerCase();
-  path = path.replace(/\.git$/i, '');
+  path = path.replace(/\.git\/+$/i, '').replace(/\.git$/i, '');
   if (
     host.length > 253 ||
     !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*$/.test(host) ||

@@ -46,6 +46,50 @@ function resultBody(value: unknown): Record<string, unknown> | undefined {
   }
 }
 
+const retryableRegistrationCodes = new Set([
+  'SERVICE_UNAVAILABLE',
+  'NETWORK_ERROR',
+  'TIMEOUT',
+  'RATE_LIMITED',
+  'PENDING',
+]);
+const wait = (milliseconds: number) =>
+  new Promise<void>((resolve) => {
+    // Keep this timer referenced: a detached worker must remain alive long
+    // enough to complete its bounded registration retry window.
+    setTimeout(resolve, milliseconds);
+  });
+
+/** Registration is idempotent, so a detached worker can absorb a brief
+ * gateway/database restart without waiting for a later host prompt. Explicit
+ * authorization failures still fail closed and are never replayed. */
+async function registerWorkspace(call: Call, repository: string) {
+  for (const delay of [0, 75, 250]) {
+    if (delay) await wait(delay);
+    let response: unknown;
+    try {
+      response = await call('ensure_workspace', { repository, confirmed: true });
+    } catch {
+      // A transport exception is the only unstructured transient response.
+      continue;
+    }
+    // Do not turn an application denial or generic JSON-RPC error into a
+    // retry loop. In particular, MCP `isError` results may still contain a
+    // SERVICE_UNAVAILABLE-looking body supplied by the application.
+    if (
+      object(response) &&
+      (object(response.error) || (object(response.result) && response.result.isError))
+    )
+      return undefined;
+    const body = resultBody(response);
+    if (body?.status === 'ok') return body;
+    if (body?.status === 'pending') continue;
+    if (body?.status !== 'error' || typeof body.code !== 'string') return undefined;
+    if (!retryableRegistrationCodes.has(body.code)) return body;
+  }
+  return undefined;
+}
+
 async function directory(base: string) {
   await mkdir(base, { recursive: true, mode: 0o700 });
   await assertPrivateDirectory(base);
@@ -99,10 +143,7 @@ export async function managedMemoryHook(
   // The checkout may have changed while the developer considered the dialog.
   const current = await managedWorkspace(input.cwd);
   if (current?.repository !== workspace.repository || current.root !== workspace.root) return;
-  const register = () =>
-    call('ensure_workspace', { repository: workspace.repository, confirmed: true }).catch(
-      () => undefined,
-    );
+  const register = () => registerWorkspace(call, workspace.repository);
   if (input.session_id === undefined) {
     // Some hosts supply the checkout but no session ID. Never share baselines
     // between sessions. Registration alone does not need a capture session.
@@ -157,7 +198,7 @@ export async function managedMemoryHook(
     }
   }
   // Retain queued facts until the server confirms the consented project.
-  const registration = resultBody(await register());
+  const registration = await register();
   if (
     registration?.status !== 'ok' ||
     !object(registration.project) ||

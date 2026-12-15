@@ -67,6 +67,20 @@ export async function teamMcp(
     id: input.id,
     error: { code: -32000, message },
   });
+  const workspaceRegistration =
+    input.method === 'tools/call' && input.params?.name === 'ensure_workspace';
+  const transientWorkspaceFailure = () => ({
+    jsonrpc: '2.0',
+    id: input.id,
+    result: {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({ schema_version: 1, status: 'error', code: 'SERVICE_UNAVAILABLE' }),
+        },
+      ],
+    },
+  });
   if (!providers.includes(client)) return fail('Invalid Relory client.');
   if (input.method === 'tools/call' && !managedTools.has(String(input.params?.name)))
     return fail('This integration permits scoped context and structured handoffs.');
@@ -162,10 +176,19 @@ export async function teamMcp(
         },
         body: JSON.stringify(input),
       });
-    let response = await request(timeout).catch(() => undefined);
+    let response: Response | undefined;
+    try {
+      response = await request(timeout);
+    } catch {
+      if (workspaceRegistration) return transientWorkspaceFailure();
+    }
     if (discovery && (!response || [502, 503, 504].includes(response.status))) {
       await response?.body?.cancel().catch(() => {});
       response = await request(4500);
+    }
+    if (workspaceRegistration && response && [502, 503, 504].includes(response.status)) {
+      await response.body?.cancel().catch(() => {});
+      return transientWorkspaceFailure();
     }
     if (!response?.ok || !response.body) throw Error();
     const chunks = [];

@@ -1,3 +1,5 @@
+import { loadNativeConnection } from './native-connection.js';
+import { refreshVaultLinks, withoutVaultLinks } from './obsidian-graph.js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -7,7 +9,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { z } from 'zod';
 import { uuid, inventorySnapshotSchema } from '../packages/domain/src/index.js';
-import { assertPrivateDirectory, readPrivateFile } from '../packages/security/src/index.js';
+import { assertPrivateDirectory, readPrivateFile } from '../packages/security/src/private-file.js';
 
 const MAX_CACHE_AGE = 60 * 60_000;
 const RECHECK_AFTER = 30 * 60_000;
@@ -152,7 +154,7 @@ export function renderReloryRecord(
 
 async function clearManaged(path: string) {
   try {
-    if (!(await readPrivateFile(path, 60_000)).toString('utf8').startsWith(managed)) return;
+    if (!(await readPrivateFile(path, 100_000)).toString('utf8').startsWith(managed)) return;
     await rm(path);
   } catch (error) {
     if (!hasCode(error, 'ENOENT')) throw error;
@@ -180,6 +182,7 @@ export async function projectCache(
       throw error;
     });
   const checks = new Map(prior.map((item) => [noteName(item), item]));
+  const onDisk = new Set<string>();
   const candidates = inventory && new Map(inventory.map((item) => [noteName(item), item]));
   const projectMap = new Map(projects?.map((project) => [project.id, project]));
   // Remove only managed cache entries. User notes have a separate directory and are never touched.
@@ -191,6 +194,7 @@ export async function projectCache(
       const id = file.name.slice(0, -3);
       if (!file.name.endsWith('.md') || !uuid.safeParse(id).success || !file.isFile()) continue;
       const key = `${folder.name}/${id}`;
+      onDisk.add(key);
       const previous = checks.get(key);
       if (
         !previous?.title ||
@@ -205,7 +209,11 @@ export async function projectCache(
     }
   }
   for (const [key, check] of checks) {
-    if ((projects && !projectMap.has(check.project_id)) || (candidates && !candidates.has(key)))
+    if (
+      (check.title && !onDisk.has(key)) ||
+      (projects && !projectMap.has(check.project_id)) ||
+      (candidates && !candidates.has(key))
+    )
       checks.delete(key);
   }
   // An unavailable inventory cannot discover new records. Revalidate known IDs through the
@@ -254,7 +262,7 @@ export async function projectCache(
     if (note) {
       await privateFolder(join(cache, record.project_id));
       await privateFolder(join(edits, record.project_id));
-      const current = await readPrivateFile(destination, 60_000)
+      const current = await readPrivateFile(destination, 100_000)
         .then((bytes) => bytes.toString())
         .catch((error: unknown) => {
           if (hasCode(error, 'ENOENT')) return undefined;
@@ -262,7 +270,8 @@ export async function projectCache(
         });
       if (current !== undefined && !current.startsWith(managed))
         throw new Error('Cache destination already in use');
-      if (current !== note.markdown) await writeAtomic(destination, note.markdown);
+      if (!current || withoutVaultLinks(current) !== note.markdown)
+        await writeAtomic(destination, note.markdown);
       checks.set(key, { ...currentRecord, checked: now, title: note.title, expires: note.expires });
     } else {
       await clearManaged(destination);
@@ -279,29 +288,57 @@ export async function projectCache(
       (entry.expires ?? 0) > now &&
       (!candidates || candidates.has(noteName(entry))),
   );
+  const {
+    linked,
+    edits: personal,
+    links,
+    counts,
+  } = await refreshVaultLinks(vault, visible, writeAtomic);
   const index = [
     '# Relory memories',
     '',
     'This Mac refreshes the imported memories in the background. Open a memory and follow **Add or edit my notes** to write your local correction or add context. Agents read those edits from this vault.',
     '',
     `Imported memories currently available · ${visible.length}`,
+    `Related memories · ${linked} linked · ${personal.size} with personal edits`,
+    '',
+    'Open a note to see suggested connections in this project. Follow a link to explore another step. A shared identifier suggests a relationship and does not prove a dependency.',
+    ...(personal.size
+      ? [
+          '',
+          '## My edits on this Mac',
+          '',
+          ...visible
+            .filter((entry) => personal.has(noteName(entry)))
+            .map(
+              (entry) =>
+                `- [[${localNote(entry)}|${entry.title}]] · [[relory/${noteName(entry)}|Shared version ${entry.version}]]`,
+            ),
+        ]
+      : []),
     `\n${inventory && !interrupted ? 'Last check' : 'Connection or inventory unavailable. Cached records expire after an hour. Checked'} · ${new Date(now).toISOString()}`,
     '',
   ];
   for (const projectId of new Set(visible.map((entry) => entry.project_id))) {
     const project = projectMap.get(projectId);
     index.push(`## ${project ? label(project.name) : projectId}`, '');
-    for (const entry of visible
+    const rows = visible
       .filter((item) => item.project_id === projectId)
-      .sort((left, right) => left.title!.localeCompare(right.title!))) {
+      .sort((left, right) => left.title!.localeCompare(right.title!));
+    const connected = rows.filter((entry) => counts.get(noteName(entry)));
+    index.push(
+      `${rows.length} memories · ${connected.length} with suggested links · ${rows.length - connected.length} without a match`,
+      '',
+    );
+    for (const entry of rows) {
       index.push(
-        `- [[relory/${noteName(entry)}|${entry.title}]] · [[${localNote(entry)}|My notes]]`,
+        `- [[relory/${noteName(entry)}|${entry.title}]] · [[${localNote(entry)}|My notes]] · ${counts.get(noteName(entry)) || 0} related`,
       );
     }
     index.push('');
   }
   await writeAtomic(join(cache, 'Relory memories.md'), index.join('\n'));
-  return { imported: visible.length, remaining: todo.length - processed, interrupted };
+  return { imported: visible.length, links, remaining: todo.length - processed, interrupted };
 }
 
 const inventoryPage = z.object({
@@ -364,8 +401,26 @@ export async function discoverInventory(
   return { records, snapshots };
 }
 
+async function fileConnection(workspace: string, endpoint: URL) {
+  const config = z
+    .object({ credential_file: z.string() })
+    .parse(await readJson(join(workspace, '.local/memory-sync/config.json'), 512_000));
+  const auth = z
+    .object({
+      mcp_url: z.url(),
+      token: z.string().regex(/^ctx_[A-Za-z0-9_-]{43}$/),
+      expires_at: z.iso.datetime({ offset: true }),
+    })
+    .parse(await readJson(resolve(workspace, config.credential_file), 8192));
+  if (endpoint.href !== new URL(auth.mcp_url).href) throw Error('Unexpected Relory connection');
+  return auth;
+}
+
 async function run() {
-  const workspace = fileURLToPath(new URL('../', import.meta.url));
+  const native = process.argv[2] === '--native';
+  const workspace = native
+    ? resolve(process.argv[3] ?? process.cwd())
+    : fileURLToPath(new URL('../', import.meta.url));
   const vault = join(homedir(), '.local', 'share', 'work-context');
   const state = join(workspace, '.local/obsidian-sync');
   await privateFolder(state);
@@ -390,18 +445,18 @@ async function run() {
   let snapshots = new Map<string, z.infer<typeof inventorySnapshotSchema>>();
   try {
     const config = z
-      .object({ endpoint: z.url(), credential_file: z.string(), organization_id: uuid })
-      .parse(await readJson(join(workspace, '.local/memory-sync/config.json'), 512_000));
-    const auth = z
-      .object({
-        mcp_url: z.url(),
-        token: z.string().regex(/^ctx_[A-Za-z0-9_-]{43}$/),
-        expires_at: z.iso.datetime({ offset: true }),
-      })
-      .parse(await readJson(resolve(workspace, config.credential_file), 8192));
+      .object({ endpoint: z.url(), organization_id: uuid })
+      .parse(
+        await readJson(
+          join(
+            workspace,
+            native ? '.local/obsidian-sync/connection.json' : '.local/memory-sync/config.json',
+          ),
+          512_000,
+        ),
+      );
     const endpoint = new URL(config.endpoint);
     if (
-      endpoint.href !== new URL(auth.mcp_url).href ||
       endpoint.protocol !== 'https:' ||
       endpoint.pathname !== '/mcp' ||
       endpoint.username ||
@@ -410,7 +465,12 @@ async function run() {
       endpoint.hash
     )
       throw new Error('Unexpected Relory connection');
-    if (Date.parse(auth.expires_at) <= Date.now()) {
+    // The background Mac job resolves its own approved Keychain entry each
+    // run, so credential rotation does not require copying a token or restarting.
+    const auth = native
+      ? { ...(await loadNativeConnection([endpoint.href])), expires_at: undefined }
+      : await fileConnection(workspace, endpoint);
+    if (auth.expires_at && Date.parse(auth.expires_at) <= Date.now()) {
       projects = [];
       inventory = [];
     } else {
@@ -474,7 +534,7 @@ async function run() {
       }),
     );
     process.stdout.write(
-      `Relory Obsidian sync · ${outcome.imported} available · ${outcome.remaining} pending checks.\n`,
+      `Relory Obsidian sync · ${outcome.imported} available · ${outcome.links} links · ${outcome.remaining} pending checks.\n`,
     );
     if (!inventory || outcome.interrupted) process.exitCode = 1;
   } finally {

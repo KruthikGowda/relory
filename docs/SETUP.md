@@ -74,7 +74,7 @@ In **Projects**, review new repositories on your own schedule. Day 30 marks a re
 
 ### If a managed agent cannot find a project or send a handoff
 
-A general teammate note can use the default route without a project. Use the exact directory username, a unique request UUID, the general workstream and a short single-line coordination note. Keep the same UUID when retrying that note. For a project-linked handoff, first use the UUID from `ensure_workspace` or `list_projects`. Never substitute a repository name or silently drop the project.
+A general teammate note can use the default route without a project. Use the exact directory username, a unique request UUID, the general workstream and a screened, user-authored coordination note of up to 32,000 UTF-8 bytes. Multiline text and Markdown are supported. Keep restricted source excerpts, credentials, logs and private data out of messages. The 8,000-byte web composer and 1,000-byte reviewed draft are separate workflows. Keep the same UUID when retrying that note. For a project-linked handoff, first use the UUID from `ensure_workspace` or `list_projects`. Never substitute a repository name or silently drop the project.
 
 Managed clients check for updates daily. After this release reaches a Mac, prompt workers also check for newer versions in the background, with an hour between successful checks. On an older installation, the teammate can start the existing update job immediately in Terminal with `launchctl kickstart "gui/$(id -u)/com.relory.managed-update"`. Reconnect the agent to refresh its cached tools. Open the repository and approve the local dialog if prompted. A new setup request is unnecessary for a working managed connection. A declined workspace stays private.
 
@@ -84,11 +84,11 @@ Operators can distinguish rejected tool arguments (`mcp.invalid.send_to_teammate
 
 ## Sharing across teams
 
-A project-linked delivery to another enrolled teammate can grant 30 days of read access immediately. Named routes use their source project. On a general teammate route, supply the actual sender project ID for a project-linked update, short screened message or versioned memory reference. A general note, status or coordination request on a default route without a project still works and grants no project access. Use existing team routes for team delivery. An inbox notification never authorizes the recipient’s agent to act.
+A project-linked delivery to another enrolled teammate can grant 30 days of read access immediately. Named routes use their source project. On a general teammate route, supply the actual sender project ID for a project-linked update, screened individual message or versioned memory reference. A general note, status or coordination request on a default route without a project still works and grants no project access. Use existing team routes for team delivery. An inbox notification never authorizes the recipient’s agent to act.
 
 In **Projects → Handoff access**, an operator can block a temporary grant, change its role, or set a new duration of 1–30 days from the adjustment. Credential scopes still apply. A replay cannot extend the grant. A block survives later deliveries. Existing independent project memberships have their own controls.
 
-For an upgrade, apply migrations through 090 and release the API, gateway, dashboard, collector and client artifacts together. Serve the matching loader and runtime bundle from the same HTTPS origin. Existing managed installations use the daily updater. Restart clients that cache tools. Native marketplace distributions require an updated release.
+For an upgrade, apply migrations through 091 and release the API, gateway, dashboard, collector and client artifacts together. Serve the matching loader and runtime bundle from the same HTTPS origin. Existing managed installations use the daily updater. Restart clients that cache tools. Native marketplace distributions require an updated release.
 
 ## Native plugin distribution
 
