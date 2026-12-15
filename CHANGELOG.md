@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Verified offline-contributor reads through the shared service and added exact identifier ranking.
+- Added a project dependency preview, optional exploration ceilings and expiring operator exceptions.
+- Added authenticated project-local memory inventory for Obsidian, with bounded revalidation of known notes.
+- Added an opt-in TypeScript field evidence producer and an offline resolver for independently verified Jira, GitLab and deployment evidence.
+- Made native task-cache reclamation preserve held and pending captures.
+
 ## 0.1.1
 
 Public source and documentation release. Automated CI workflows are deferred while the project is being reviewed. Contributor checks remain available locally through `npm run check`.

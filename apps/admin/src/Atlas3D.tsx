@@ -308,13 +308,7 @@ function Scene({
           rendererConfig={{ antialias: true, alpha: false }}
         />
       )}
-      <div className="atlas-overline">
-        <span className="atlas-live-dot" />
-        SPATIAL CONTEXT EXPLORER<span>3D</span>
-      </div>
-      <div className="atlas-instructions">
-        Drag to orbit · scroll to zoom · right-drag to pan · select a node
-      </div>
+      <div className="atlas-instructions">Drag to orbit. Scroll to zoom.</div>
       <div className="atlas-controls">
         <button aria-pressed={labels} onClick={() => setLabels(!labels)}>
           <Icon name="layers" size={15} />

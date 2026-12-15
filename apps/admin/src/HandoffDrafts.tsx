@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Icon } from './Icons';
 
 type Draft = {
   id: string;
@@ -58,8 +59,8 @@ export default function HandoffDrafts() {
       {drafts.map((draft) => (
         <article key={draft.id}>
           <p>
-            <strong>
-              {draft.sender} → {draft.recipient}
+            <strong className="flow-label">
+              {draft.sender} <Icon name="arrow" size={15} /> {draft.recipient}
             </strong>{' '}
             · {draft.destination}
           </p>

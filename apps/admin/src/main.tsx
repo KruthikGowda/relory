@@ -4,11 +4,19 @@ import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tan
 import { ActivityTable } from './ActivityTable';
 import type { Snapshot } from './types';
 import { Brand, Icon, type IconName } from './Icons';
-import { projectName } from './labels';
+import {
+  destinations,
+  readWorkspaceRoute,
+  viewLabels,
+  workspaceHref,
+  type View,
+} from './workspace-route';
+import { formatBytes, projectName } from './labels';
 import '@xyflow/react/dist/style.css';
 import './style.css';
 import './dashboard.css';
 import './console.css';
+import './components.css';
 const GraphExplorer = lazy(() => import('./Graph').then((m) => ({ default: m.GraphExplorer })));
 const Views = () => import('./AdminViews');
 const Overview = lazy(() => Views().then((m) => ({ default: m.OverviewView })));
@@ -16,92 +24,13 @@ const Projects = lazy(() => Views().then((m) => ({ default: m.ProjectsView })));
 const Credentials = lazy(() => import('./Credentials'));
 const People = lazy(() => Views().then((m) => ({ default: m.PeopleView })));
 const System = lazy(() => Views().then((m) => ({ default: m.SystemView })));
-const Memory = lazy(() => Views().then((m) => ({ default: m.MemoryView })));
+const ContextRecords = lazy(() => import('./ContextRecords'));
+const MemorySync = lazy(() => Views().then((m) => ({ default: m.MemorySyncView })));
 const Insights = lazy(() => import('./Insights'));
 const LiveRuns = lazy(() => import('./LiveRuns'));
 const client = new QueryClient({
   defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, gcTime: 0 } },
 });
-const navigation = [
-  {
-    id: 'overview',
-    label: 'Overview',
-    icon: 'dashboard',
-    group: 'WORKSPACE',
-    title: 'Your team, in context.',
-    description: 'The knowledge, people and activity across your workspace.',
-  },
-  {
-    id: 'atlas',
-    label: 'Context atlas',
-    icon: 'orbit',
-    group: 'WORKSPACE',
-    title: 'A new dimension of context.',
-    description: 'Follow projects, knowledge and agent activity through a shared space.',
-  },
-  {
-    id: 'memory',
-    label: 'Memory',
-    icon: 'memory',
-    group: 'WORKSPACE',
-    title: 'Project memory',
-    description: 'Check active records, proposed observations and when memory was last added.',
-  },
-  {
-    id: 'projects',
-    label: 'Projects',
-    icon: 'project',
-    group: 'WORKSPACE',
-    title: 'Every project. In perspective.',
-    description: 'Explore context, memberships and sharing policies by project.',
-  },
-  {
-    id: 'people',
-    label: 'People & agents',
-    icon: 'users',
-    group: 'ACCESS',
-    title: 'People & agents',
-    description: 'See who has project access and which harnesses have connected.',
-  },
-  {
-    id: 'credentials',
-    label: 'Credentials',
-    icon: 'shield',
-    group: 'ACCESS',
-    title: 'Credentials',
-    description: 'Issue named credentials, choose project access and connect a harness.',
-  },
-  {
-    id: 'activity',
-    label: 'Activity',
-    icon: 'activity',
-    group: 'OBSERVABILITY',
-    title: 'Follow the work.',
-    description: 'Authenticated context operations, payloads and outcomes.',
-  },
-  {
-    id: 'runs',
-    label: 'Live runs',
-    icon: 'agent',
-    group: 'OBSERVABILITY',
-    title: 'See the agents work together.',
-    description:
-      'Real tasks, local harness token counters, context latency and advisory file ownership.',
-  },
-  {
-    id: 'system',
-    label: 'System',
-    icon: 'system',
-    group: 'OBSERVABILITY',
-    title: 'A clear operational picture.',
-    description: 'Snapshot freshness, administration boundaries and telemetry coverage.',
-  },
-] as const;
-type Section = (typeof navigation)[number]['id'];
-const currentSection = (): Section => {
-  const hash = location.hash.slice(1);
-  return navigation.find((n) => n.id === hash)?.id ?? 'atlas';
-};
 class ConsoleBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
@@ -110,14 +39,9 @@ class ConsoleBoundary extends Component<{ children: ReactNode }, { failed: boole
   render() {
     return this.state.failed ? (
       <div className="login">
-        <Brand compact />
+        <Brand />
         <div className="login-card">
-          <span className="eyebrow">RELORY CONSOLE</span>
-          <h1>Refresh your workspace.</h1>
-          <p>
-            The console could not load this view. This can happen when a new local build replaces an
-            open version.
-          </p>
+          <h1>Unable to load this view</h1>
           <button onClick={() => location.reload()}>
             <Icon name="refresh" size={16} />
             Reload console
@@ -134,18 +58,17 @@ function App() {
   const [token, setToken] = useState('');
   const [loginError, setLoginError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [project, setProject] = useState('');
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [now, setNow] = useState(Date.now);
-  const [tab, setTab] = useState<Section>(currentSection);
+  const [{ view: tab, project }, setRoute] = useState(() => readWorkspaceRoute(location.hash));
   useEffect(() => {
-    const update = () => setTab(currentSection());
+    const update = () => setRoute(readWorkspaceRoute(location.hash));
     addEventListener('hashchange', update);
     return () => removeEventListener('hashchange', update);
   }, []);
-  const navigate = (id: Section) => {
-    location.hash = id;
-    setTab(id);
+  const navigate = (view: View, scope = project) => {
+    location.hash = workspaceHref(view, scope);
+    setRoute({ view, project: scope });
   };
   const query = useQuery<Snapshot>({
     queryKey: ['snapshot'],
@@ -197,18 +120,9 @@ function App() {
   if (!data || query.error?.message === 'Sign in required')
     return (
       <div className="login">
-        <Brand compact />
+        <Brand />
         <div className="login-card">
-          <span className="eyebrow icon-label">
-            <Icon name="shield" size={14} />
-            RELORY CONSOLE
-          </span>
-          <h1>
-            The right context.
-            <br />
-            For every agent.
-          </h1>
-          <p>Sign in to explore your projects, people and shared knowledge.</p>
+          <h1>Sign in to Relory</h1>
           <form onSubmit={login}>
             <label htmlFor="token">Operator access token</label>
             <input
@@ -224,72 +138,43 @@ function App() {
               <Icon name="arrow" />
             </button>
           </form>
-          <p role="status">{loginError || query.error?.message || 'Loading…'}</p>
+          {(loginError || (query.error && query.error.message !== 'Sign in required')) && (
+            <p role="alert">{loginError || query.error?.message}</p>
+          )}
           <small>
-            Use the private .local/admin/login-token file.
-            <br />
-            Agent credentials cannot open this workspace.
+            Use the token in <code>.local/admin/login-token</code>.
           </small>
         </div>
       </div>
     );
-  const section = navigation.find((n) => n.id === tab)!;
+  const section = destinations.find(({ views }) => views.some((view) => view === tab))!;
   const age = Math.max(0, Math.round((now - new Date(data.generated_at).getTime()) / 1000));
-  const events = data.events.filter((e) => !project || e.project_id === project);
-  const explore = (id: string) => {
-    setProject(id);
-    navigate('atlas');
-  };
-  const activity = (id: string) => {
-    setProject(id);
-    navigate('activity');
-  };
-  const bytes = (value: string) =>
-    new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(
-      Number(value),
-    ) + ' B';
+  const events =
+    tab === 'overview'
+      ? data.events
+      : data.events.filter((e) => !project || e.project_id === project);
+  const withProject = tab !== 'overview' && tab !== 'system';
+  const projectAvailable = data.projects.some((item) => item.id === project);
+  const eventSampleTruncated = data.coverage?.events_truncated;
+
   return (
     <div className={`shell section-${tab}`}>
       <aside className="sidebar">
         <Brand />
-        <div className="workspace-badge">
-          <span className="workspace-avatar">R</span>
-          <div title={data.organization_name}>
-            {data.organization_name ?? 'Local workspace'}
-            <small>Operator workspace</small>
-          </div>
-        </div>
         <nav aria-label="Console sections">
-          {(['WORKSPACE', 'ACCESS', 'OBSERVABILITY'] as const).map((group) => (
-            <div key={group}>
-              <p className="nav-label">{group}</p>
-              {navigation
-                .filter((n) => n.group === group)
-                .map((n) => (
-                  <a
-                    href={`#${n.id}`}
-                    className={`nav ${tab === n.id ? 'active' : ''}`}
-                    aria-current={tab === n.id ? 'page' : undefined}
-                    key={n.id}
-                  >
-                    <Icon name={n.icon} />
-                    {n.label}
-                    {tab === n.id && <span className="nav-marker" />}
-                  </a>
-                ))}
-            </div>
+          {destinations.map((item) => (
+            <a
+              href={workspaceHref(item.id, project)}
+              className={`nav ${section.id === item.id ? 'active' : ''}`}
+              aria-current={section.id === item.id ? 'page' : undefined}
+              key={item.id}
+            >
+              <Icon name={item.icon} />
+              {item.label}
+            </a>
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <span className="operator-chip">
-            <Icon name="shield" size={13} />
-            Local operator
-          </span>
-          <p>
-            Private operator workspace
-            <br />
-            Names visible to administrators
-          </p>
           <button className="quiet" onClick={() => void logout()}>
             <Icon name="logout" size={15} />
             Sign out
@@ -298,34 +183,23 @@ function App() {
       </aside>
       <main>
         <nav className="mobile-nav" aria-label="Mobile console sections">
-          <Brand compact />
-          {navigation.map((n) => (
-            <a key={n.id} href={`#${n.id}`} aria-current={tab === n.id ? 'page' : undefined}>
-              <Icon name={n.icon} size={15} />
-              {n.label}
+          <Brand />
+          {destinations.map((item) => (
+            <a
+              key={item.id}
+              href={workspaceHref(item.id, project)}
+              aria-current={section.id === item.id ? 'page' : undefined}
+            >
+              <Icon name={item.icon} size={15} />
+              {item.label}
             </a>
           ))}
-          <button onClick={() => void logout()} aria-label="Sign out">
+          <button className="secondary" onClick={() => void logout()} aria-label="Sign out">
             <Icon name="logout" size={14} />
           </button>
         </nav>
-        <div className="workspace-topbar">
-          <span>
-            <Icon name="project" size={13} />
-            {data.organization_name ?? 'Local workspace'}
-            <b>/</b>
-            {section.label}
-          </span>
-          <span className="pilot-badge">LOCAL PILOT</span>
-        </div>
         <header className="page-header">
-          <div>
-            <span className="eyebrow">
-              {section.group} / {section.label.toUpperCase()}
-            </span>
-            <h1>{section.title}</h1>
-            <p>{section.description}</p>
-          </div>
+          <h1>{section.label}</h1>
           <button
             className="secondary"
             onClick={() => void query.refetch()}
@@ -336,24 +210,31 @@ function App() {
           </button>
         </header>
         <div className="scope-toolbar">
-          <label className="filter">
-            <Icon name="filter" size={15} />
-            <select
-              aria-label="Project scope"
-              value={tab === 'system' ? '' : project}
-              disabled={tab === 'system'}
-              onChange={(e) => setProject(e.target.value)}
-            >
-              <option value="">All projects</option>
-              {data.projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {projectName(data, p.id)}
-                </option>
-              ))}
-            </select>
-          </label>
+          {withProject && (
+            <label className="filter control-select">
+              <Icon name="filter" size={16} />
+              <select
+                aria-label="Project scope"
+                value={project}
+                onChange={(e) => navigate(tab, e.target.value)}
+              >
+                <option value="">All projects</option>
+                {project && !projectAvailable && (
+                  <option value={project} disabled>
+                    Project unavailable
+                  </option>
+                )}
+                {data.projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {projectName(data, p.id)}
+                  </option>
+                ))}
+              </select>
+              <Icon name="chevronDown" size={16} />
+            </label>
+          )}
           <div className={`freshness ${age > 30 || query.isError ? 'stale' : ''}`}>
-            <span className="status-dot" aria-hidden="true" />
+            <Icon name={age > 30 || query.isError ? 'warning' : 'clock'} size={15} />
             <span role="status">
               {query.isError
                 ? query.error.message
@@ -366,77 +247,72 @@ function App() {
               onClick={() => setAutoRefresh(!autoRefresh)}
               aria-pressed={!autoRefresh}
             >
+              <Icon name={autoRefresh ? 'pause' : 'play'} size={15} />
               {autoRefresh ? 'Pause updates' : 'Resume updates'}
             </button>
           </div>
         </div>
-        {data.truncated && (
-          <div className="bounded-notice">
-            <Icon name="filter" size={13} />
-            <span>
-              Bounded snapshot · some records or events are omitted. Organization totals still cover{' '}
-              {data.window_hours} hours.
-            </span>
-          </div>
+        {section.views.length > 1 && (
+          <nav className="view-nav" aria-label={section.label + ' views'}>
+            {section.views.map((view) => (
+              <a
+                key={view}
+                href={workspaceHref(view, project)}
+                aria-current={view === tab ? 'page' : undefined}
+              >
+                {viewLabels[view]}
+              </a>
+            ))}
+          </nav>
         )}
-        {tab === 'overview' && (
+        {tab === 'activity' && (
           <>
-            <div className="metrics-heading">
-              <span>Organization activity · {data.window_hours}h</span>
-              <small>All projects</small>
-            </div>
-            <div className="metrics">
-              {[
-                [
-                  'Operations',
-                  data.totals.requests,
-                  'Authenticated project operations',
-                  'activity',
-                ],
-                [
-                  'Published',
-                  bytes(data.totals.published_bytes),
-                  'Input on successful writes with record receipts',
-                  'upload',
-                ],
-                [
-                  'Retrieved',
-                  bytes(data.totals.retrieved_bytes),
-                  'Output on successful retrieval operations',
-                  'download',
-                ],
-                [
-                  'Denied & errors',
-                  data.totals.failures,
-                  'Within authenticated dispatch',
-                  'shield',
-                ],
-              ].map(([label, value, caption, icon]) => (
-                <article className="metric" key={label}>
-                  <span className="metric-heading">
-                    {label}
-                    <span className="metric-icon">
-                      <Icon name={icon as IconName} size={17} />
-                    </span>
-                  </span>
-                  <strong>{value}</strong>
-                  <small>{caption}</small>
-                </article>
-              ))}
-            </div>
+            {!project && (
+              <>
+                <h2 className="metrics-heading">
+                  Organization activity <small>Last {data.window_hours} hours</small>
+                </h2>
+                <div className="metrics">
+                  {[
+                    ['Operations', data.totals.requests, 'activity'],
+                    ['Published payload', formatBytes(data.totals.published_bytes), 'upload'],
+                    ['Retrieved payload', formatBytes(data.totals.retrieved_bytes), 'download'],
+                    ['Denied & errors', data.totals.failures, 'shield'],
+                  ].map(([label, value, icon]) => (
+                    <article className="metric" key={label}>
+                      <span className="metric-heading">
+                        {label}
+                        <span className="metric-icon">
+                          <Icon name={icon as IconName} size={17} />
+                        </span>
+                      </span>
+                      <strong>{value}</strong>
+                    </article>
+                  ))}
+                </div>
+              </>
+            )}
+            {eventSampleTruncated && (
+              <p className="bounded-notice">
+                <Icon name="clock" size={16} />
+                The event feed shows the latest {data.events.length} organization events.
+              </p>
+            )}
           </>
         )}
         <Suspense
-          fallback={<div className="loading-panel">Opening {section.label.toLowerCase()}…</div>}
+          fallback={<div className="loading-panel">Opening {viewLabels[tab].toLowerCase()}…</div>}
         >
           {tab === 'atlas' ? (
             <GraphExplorer key={project} data={data} project={project} />
           ) : tab === 'credentials' ? (
             <Credentials data={data} project={project} onChanged={() => void query.refetch()} />
           ) : tab === 'memory' ? (
-            <Memory data={data} project={project} />
+            <ContextRecords key={project} data={data} project={project} />
+          ) : tab === 'sync' ? (
+            <MemorySync key={project} data={data} project={project} />
           ) : tab === 'projects' ? (
-            <Projects data={data} project={project} onExplore={explore} onActivity={activity} />
+            <Projects data={data} project={project} />
           ) : tab === 'people' ? (
             <People data={data} project={project} />
           ) : tab === 'runs' ? (
@@ -444,7 +320,7 @@ function App() {
           ) : tab === 'system' ? (
             <System data={data} />
           ) : tab === 'overview' ? (
-            <Overview data={data} project={project} onExplore={explore} onActivity={activity} />
+            <Overview data={data} />
           ) : (
             <Insights data={data} project={project} />
           )}
@@ -454,13 +330,9 @@ function App() {
             data={data}
             events={events}
             limit={tab === 'overview' ? 6 : 200}
-            onExpand={tab === 'overview' ? () => navigate('activity') : undefined}
+            onExpand={tab === 'overview' ? () => navigate('activity', '') : undefined}
           />
         )}
-        <footer>
-          <span>Relory Console · {data.organization_name ?? 'Local workspace'}</span>
-          <span>Payload bytes ≠ model tokens · snapshots ≠ live connections</span>
-        </footer>
       </main>
     </div>
   );

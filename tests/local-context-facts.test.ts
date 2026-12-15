@@ -4,7 +4,7 @@ import { newToken } from '../packages/security/src/index.js';
 import { fixture } from './helpers.js';
 import { buildApp } from '../apps/api/src/app.js';
 const origin = {
-  project: 'RETAIL',
+  project: 'PORTAL',
   harness: 'claude' as const,
   label: 'typed-component-note',
   source_digest: 'a'.repeat(64),

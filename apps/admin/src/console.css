@@ -18,25 +18,6 @@
 .sidebar .brand {
   padding-left: 12px;
 }
-.sidebar .workspace-badge {
-  margin: 30px 5px 6px;
-  padding: 13px 10px;
-  gap: 10px;
-  background: #1c3930;
-  border-color: #365247;
-}
-.workspace-badge > div {
-  min-width: 0;
-  font-size: 11px;
-  line-height: 1.5;
-  color: #d3e3d7;
-}
-.workspace-badge small {
-  font-size: 9px;
-}
-.workspace-avatar {
-  flex-shrink: 0;
-}
 .sidebar nav {
   margin-top: 5px;
 }
@@ -68,24 +49,10 @@ a.nav > .icon {
   width: 18px;
   height: 18px;
 }
-.nav-marker {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  margin-left: auto;
-  background: #c0e29c;
-}
 .sidebar-bottom {
   margin-top: auto;
   padding: 20px 12px 0;
   border-color: #2e493e;
-}
-.operator-chip {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: #bacdb9;
-  font-size: 11px;
 }
 .sidebar-bottom p {
   color: #88a28e;
@@ -101,36 +68,6 @@ main {
   width: calc(100% - 236px);
   max-width: none;
   padding: 0 30px 24px;
-}
-.workspace-topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 64px;
-  border-bottom: 1px solid var(--console-line);
-  margin-bottom: 28px;
-  font-size: 10px;
-  color: #81917e;
-}
-.workspace-topbar > span:first-child {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  min-width: 0;
-}
-.workspace-topbar b {
-  font-weight: 400;
-  color: #b6c2ae;
-  margin: 0 3px;
-}
-.pilot-badge {
-  font-size: 8px;
-  letter-spacing: 1.2px;
-  border: 1px solid #d8e2cd;
-  border-radius: 5px;
-  padding: 6px 8px;
-  background: #eaf0e0;
-  color: #6c8355;
 }
 .page-header {
   margin: 0 0 25px;
@@ -267,9 +204,6 @@ main {
   font-size: 11px;
 }
 .section-atlas .view-options small {
-  display: none;
-}
-.section-atlas .view-number {
   display: none;
 }
 .explorer-body {
@@ -417,9 +351,6 @@ main {
 .section-atlas .canvas-caption small {
   font-size: 9px;
 }
-.section-atlas .graph-watermark {
-  display: none;
-}
 .atlas-3d {
   position: relative;
   width: 100%;
@@ -430,32 +361,6 @@ main {
 .atlas-3d canvas {
   display: block;
   max-width: 100%;
-}
-.section-atlas .atlas-overline {
-  position: absolute;
-  top: 22px;
-  left: 24px;
-  display: flex;
-  gap: 9px;
-  align-items: center;
-  color: #9db9ac;
-  font-size: 8px;
-  letter-spacing: 1.8px;
-  pointer-events: none;
-}
-.section-atlas .atlas-overline > span:last-child {
-  border: 1px solid #3f5c50;
-  padding: 4px 5px;
-  border-radius: 4px;
-  color: #bed3b4;
-  letter-spacing: 1px;
-  font-size: 8px;
-}
-.section-atlas .atlas-live-dot {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: #a4c98c;
 }
 .section-atlas .atlas-instructions {
   position: absolute;
@@ -585,25 +490,6 @@ main {
   border-radius: 13px;
   background: #eaf1df;
   color: #718f4b;
-}
-.tone-1 {
-  background: #e2eee8;
-  color: #51846c;
-}
-.tone-2 {
-  background: #eeebf5;
-  color: #9284b2;
-}
-.tone-3 {
-  background: #f4eddf;
-  color: #b09764;
-}
-.tag {
-  font-size: 9px;
-  color: #9aaa8a;
-  border: 1px solid #e4eadc;
-  border-radius: 5px;
-  padding: 4px 7px;
 }
 .project-card h3 {
   font-size: 18px;
@@ -820,109 +706,6 @@ main {
   color: #678453;
   margin: 7px 0 0;
 }
-.overview-hero {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 32px 38px;
-  background: #e8efdf;
-  border: 1px solid #d7e2cb;
-  border-radius: 14px;
-  margin-top: 22px;
-  min-height: 245px;
-  overflow: hidden;
-}
-.overview-hero h2 {
-  display: block;
-  font-size: 30px;
-  font-weight: 450;
-  line-height: 1.3;
-  letter-spacing: -0.9px;
-  color: #48673c;
-  margin: 14px 0 13px;
-}
-.overview-hero h2 em {
-  font-style: normal;
-  color: #82996b;
-}
-.overview-hero p {
-  font-size: 11px;
-  color: #869a75;
-  margin: 0 0 22px;
-}
-.overview-hero button {
-  font-size: 11px;
-  padding: 10px 14px;
-  border-radius: 7px;
-  background: #4f7145;
-  color: #eff5e8;
-}
-.overview-constellation {
-  width: 300px;
-  height: 215px;
-  position: relative;
-  flex-shrink: 0;
-  margin-right: 20px;
-}
-.constellation-ring {
-  position: absolute;
-  width: 210px;
-  height: 150px;
-  border: 1px solid #c9d7bb;
-  border-radius: 50%;
-  left: 40px;
-  top: 30px;
-  transform: rotate(-25deg);
-}
-.ring-b {
-  transform: rotate(40deg);
-  width: 260px;
-  height: 110px;
-  top: 50px;
-  left: 10px;
-  border-style: dashed;
-}
-.planet {
-  position: absolute;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  box-shadow: 0 6px 20px #4761310c;
-  border: 1px solid #cfddbe;
-  color: #90a978;
-  background: #f6f9ef;
-}
-.main-planet {
-  width: 76px;
-  height: 76px;
-  left: 110px;
-  top: 70px;
-  background: #b9cfa2;
-  color: #68834f;
-  border-color: #b4ca9c;
-}
-.planet-a {
-  width: 45px;
-  height: 45px;
-  left: 32px;
-  top: 30px;
-}
-.planet-b {
-  width: 40px;
-  height: 40px;
-  left: 230px;
-  top: 78px;
-  background: #e8e4f2;
-  border-color: #d5cfe5;
-  color: #a598bb;
-}
-.planet-c {
-  width: 33px;
-  height: 33px;
-  left: 90px;
-  top: 174px;
-}
 .workspace-counts {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1029,15 +812,6 @@ footer {
   .workspace-counts span {
     font-size: 9px;
   }
-  .overview-hero {
-    padding: 28px;
-  }
-  .overview-constellation {
-    margin-right: 0;
-    transform: scale(0.85);
-    transform-origin: right center;
-    width: 270px;
-  }
 }
 @media (max-width: 1000px) {
   .explorer-body {
@@ -1047,9 +821,6 @@ footer {
     max-height: 350px;
     border-left: 0;
     border-top: 1px solid #dce5d9;
-  }
-  .section-atlas .inspector-art {
-    display: none;
   }
   .section-atlas .inspector h3 {
     font-size: 20px;
@@ -1068,14 +839,8 @@ footer {
   .workspace-counts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .overview-constellation {
-    display: none;
-  }
   .page-header h1 {
     font-size: 27px;
-  }
-  .workspace-topbar {
-    font-size: 9px;
   }
 }
 @media (max-width: 650px) {
@@ -1085,9 +850,6 @@ footer {
   main {
     width: 100%;
     padding: 18px 14px 24px;
-  }
-  .workspace-topbar {
-    display: none;
   }
   .mobile-nav {
     gap: 5px;
@@ -1175,12 +937,6 @@ footer {
   .section-atlas .canvas-actions button {
     font-size: 9px;
   }
-  .section-atlas .atlas-overline {
-    left: 15px;
-    top: 19px;
-    font-size: 7px;
-    letter-spacing: 1.2px;
-  }
   .section-atlas .atlas-instructions {
     top: 47px;
     left: 15px;
@@ -1242,14 +998,6 @@ footer {
   }
   .person-card h3 {
     font-size: 12px;
-  }
-  .overview-hero {
-    padding: 26px;
-    min-height: 230px;
-    margin-top: 18px;
-  }
-  .overview-hero h2 {
-    font-size: 27px;
   }
   .workspace-counts {
     gap: 9px;

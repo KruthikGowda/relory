@@ -36,6 +36,7 @@ test('public dashboard is opt-in, origin-bound and independently authenticated t
   let issued = 0;
   const service = {
     listCredentials: async () => ({ credentials: [] }),
+    sendDirectCompose: async ({ note }: { note: string }) => ({ bytes: Buffer.byteLength(note) }),
     issueCredential: async () => {
       issued++;
       return { token: 'synthetic-issued-value' };
@@ -79,6 +80,8 @@ test('public dashboard is opt-in, origin-bound and independently authenticated t
     );
   try {
     expect((await call('/')).status).toBe(200);
+    expect((await call('/admin/direct-compose')).body).toContain('Compose a handoff');
+    expect((await call('/admin/direct-compose.js')).body).toContain('history.replaceState');
     expect((await call('/assets/app-test.js')).status).toBe(200);
     expect((await call('/plugins/marketplace.json')).status).toBe(200);
     expect((await call('/plugins/relory-0.1.0.zip')).status).toBe(200);
@@ -147,6 +150,23 @@ test('public dashboard is opt-in, origin-bound and independently authenticated t
     expect(header).toContain('Path=/;');
     expect(header).not.toContain('Domain=');
     const cookie = header.split(';')[0]!;
+    const composeBody = JSON.stringify({ link: 'x'.repeat(43), note: 'x'.repeat(8000) });
+    const composeHeaders = { ...json, origin: publicOrigin };
+    const composeSend = '/admin/direct-compose/send';
+    expect((await call(composeSend, 'POST', composeHeaders, composeBody)).status).toBe(401);
+    expect((await call(composeSend, 'POST', { ...composeHeaders, cookie }, composeBody)).body).toBe(
+      '{"bytes":8000}',
+    );
+    expect(
+      (
+        await call(
+          composeSend,
+          'POST',
+          { ...composeHeaders, cookie, origin: 'https://wrong.test' },
+          composeBody,
+        )
+      ).status,
+    ).toBe(403);
     const snapshot = await call('/admin/snapshot', 'GET', { cookie });
     expect(snapshot.status).toBe(200);
     expect(snapshot.headers['cache-control']).toBe('no-store');

@@ -108,9 +108,9 @@ test('normalizes transient host paths and rejects traversal before retaining the
     ),
   ).toBe('formatRetryBudget');
   expect(lifecycleQuery('Fix the `src/retry.ts` implementation.')).toBe('src/retry.ts');
-  expect(
-    lifecycleQuery('Fix EXAMPLE-2762 (fix): ignore invite-only expiry. Run local tests.'),
-  ).toBe('EXAMPLE-2762');
+  expect(lifecycleQuery('Fix BRIDGE-2762 (fix): ignore invite-only expiry. Run local tests.')).toBe(
+    'BRIDGE-2762',
+  );
   expect(
     lifecycleQuery('Implement bounded retries in makeUseTenant. Never retry terminal errors.'),
   ).toBe('makeUseTenant');
@@ -226,8 +226,8 @@ test('automatically retrieves, deduplicates retries, coordinates paths and atomi
 test('long ordinary implementation prompts deliver matching ticket and function facts', async () => {
   for (const [title, prompt] of [
     [
-      'EXAMPLE-2762 reset behavior',
-      'Fix EXAMPLE-2762 (fix): the reset form must ignore invite-only expiry. Preserve email submission and run all existing regression tests.',
+      'BRIDGE-2762 reset behavior',
+      'Fix BRIDGE-2762 (fix): the reset form must ignore invite-only expiry. Preserve email submission and run all existing regression tests.',
     ],
     [
       'makeUseTenant retry contract',

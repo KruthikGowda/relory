@@ -256507,6 +256507,18 @@ var exploreSchema = external_exports.strictObject({
   limit: external_exports.number().int().min(1).max(10).default(5),
   max_bytes: external_exports.number().int().min(512).max(12e3).default(2500)
 });
+var inventorySnapshotSchema = external_exports.strictObject({
+  revision: external_exports.string().regex(/^\d{1,20}$/),
+  epoch: external_exports.string().regex(/^[a-f0-9]{32}$/),
+  at: external_exports.iso.datetime({ offset: true })
+});
+var inventorySchema = external_exports.strictObject({
+  after: uuid3.optional(),
+  snapshot: inventorySnapshotSchema.optional(),
+  limit: external_exports.number().int().min(1).max(100).optional()
+}).refine((value) => Boolean(value.after) === Boolean(value.snapshot), {
+  message: "Continuation requires its snapshot"
+});
 var searchSchema = external_exports.strictObject({
   query: external_exports.string().trim().min(1).max(512),
   cursor: external_exports.string().max(128).optional(),
@@ -256538,6 +256550,7 @@ var startTaskSchema = external_exports.strictObject({
 var readSchema = external_exports.strictObject({
   id: uuid3,
   discovery_scope: external_exports.enum(["project", "authorized_projects"]).optional(),
+  inventory_snapshot: inventorySnapshotSchema.optional(),
   version: external_exports.number().int().positive().optional(),
   section: external_exports.strictObject({
     path: external_exports.string().trim().min(1).max(240).optional(),
@@ -261011,6 +261024,15 @@ import { mkdir, open as open3, rename, readdir, unlink } from "node:fs/promises"
 import { join as join2, dirname as dirname2 } from "node:path";
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
+async function readQueuedCheckpoint(path6, name) {
+  const value = JSON.parse((await readPrivateFile(path6, 32768)).toString("utf8"));
+  if (value.version !== 1 || Object.keys(value).some((k) => !["version", "payload"].includes(k)))
+    throw Error("Invalid private queue entry");
+  const payload = contextHookSchema.parse(value.payload);
+  if (!payload.checkpoint || canonicalHash(payload) + ".json" !== name)
+    throw Error("Private queue integrity mismatch");
+  return payload;
+}
 var CheckpointTransportError = class extends Error {
   constructor(status) {
     super("Checkpoint transport unavailable");
@@ -261094,7 +261116,7 @@ async function commitDurableCheckpoint(options) {
   let pending = false, held = false;
   const work = [
     inline ? null : name,
-    ...entries.filter((x) => x !== name && x.endsWith(".json")).slice(0, 1)
+    ...options.currentOnly ? [] : entries.filter((x) => x !== name && x.endsWith(".json")).slice(0, 1)
   ];
   for (const item of work) {
     if (performance.now() >= deadline) {
@@ -261105,12 +261127,7 @@ async function commitDurableCheckpoint(options) {
     try {
       let payload = options.payload;
       if (path6) {
-        const value = JSON.parse((await readPrivateFile(path6, 32768)).toString("utf8"));
-        if (value.version !== 1 || Object.keys(value).some((k) => !["version", "payload"].includes(k)))
-          throw Error("Invalid private queue entry");
-        payload = contextHookSchema.parse(value.payload);
-        if (!payload.checkpoint || canonicalHash(payload) + ".json" !== item)
-          throw Error("Private queue integrity mismatch");
+        payload = await readQueuedCheckpoint(path6, item);
         await assertSafeContextHook(payload);
       }
       const result = await options.post(
@@ -261320,6 +261337,7 @@ async function deliverCheckpoint(payload, harness, endpoint, token, organization
       identity: canonicalHash({ endpoint: endpoint.href, credential: token }),
       ...options.outboxDirectory ? { directory: options.outboxDirectory } : {},
       timeoutMs: Math.max(1, deadline - performance.now()),
+      ...options.currentOnly ? { currentOnly: true } : {},
       post: (item, signal2) => postCheckpoint(item, item.harness, new URL(endpoint), token, organization, signal2)
     });
   } catch {

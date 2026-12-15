@@ -2,6 +2,7 @@ import type { Snapshot } from './types';
 import { projectName, userName } from './labels';
 import { ActivityTable } from './ActivityTable';
 import { Icon } from './Icons';
+import { workspaceHref } from './workspace-route';
 import { runWindowModel } from './run-model';
 const number = (n: number) => new Intl.NumberFormat('en').format(n);
 export default function LiveRuns({ data, project }: { data: Snapshot; project: string }) {
@@ -25,12 +26,7 @@ export default function LiveRuns({ data, project }: { data: Snapshot; project: s
             `${measured}/${runs.length} runs have counters · includes cache`,
             'download',
           ],
-          [
-            'Reported output tokens',
-            measured ? number(output) : 'Unavailable',
-            'Model output, separate from MCP bytes',
-            'upload',
-          ],
+          ['Reported output tokens', measured ? number(output) : 'Unavailable', '', 'upload'],
           [
             'MCP processing p50 / p95',
             `${percentile(0.5)} / ${percentile(0.95)}`,
@@ -40,7 +36,7 @@ export default function LiveRuns({ data, project }: { data: Snapshot; project: s
           [
             'Memory review activity',
             `${events.filter((e) => e.operation === 'context_hook.prompt').length} starts · ${events.filter((e) => ['complete_task', 'context_hook.stop.reviewed'].includes(e.operation) && e.outcome === 'ok').length} review receipts`,
-            `${events.filter((e) => e.operation === 'context_hook.stop.review_pending').length} pending events in registered run windows · review is not a completeness guarantee`,
+            `${events.filter((e) => e.operation === 'context_hook.stop.review_pending').length} pending reviews`,
             'agent',
           ],
         ].map(([label, value, caption, icon]) => (
@@ -50,14 +46,14 @@ export default function LiveRuns({ data, project }: { data: Snapshot; project: s
               <Icon name={icon as 'download' | 'upload' | 'activity' | 'agent'} size={17} />
             </span>
             <strong>{value}</strong>
-            <small>{caption}</small>
+            {caption && <small>{caption}</small>}
           </article>
         ))}
       </div>
       {!events.length && (
         <p className="run-note">
-          No activity in registered run windows for this scope. Open Activity for project-wide MCP
-          events; missing run observations do not mean no agents are connected or working.
+          No activity in these run windows.{' '}
+          <a href={workspaceHref('activity', project)}>View all project activity</a>.
         </p>
       )}
       <section className="table-panel">
@@ -77,7 +73,9 @@ export default function LiveRuns({ data, project }: { data: Snapshot; project: s
                   {projectName(data, t.project_id)} · v{t.version}
                 </span>
                 <b>
-                  {label(t.from)} → {label(t.to)}
+                  <span className="flow-label">
+                    {label(t.from)} <Icon name="arrow" size={15} /> {label(t.to)}
+                  </span>
                 </b>
                 <span>
                   {data.records.find((r) => r.id === t.record_id)?.title ?? 'Context record'}
@@ -92,20 +90,14 @@ export default function LiveRuns({ data, project }: { data: Snapshot; project: s
             Cross-agent record references appear after a publication and another agent's retrieval.
           </div>
         )}
-        <p className="run-note">
-          Based on publication receipts and returned record references. Delivery shows what reached
-          the agent, not proof that every statement influenced its code.
-        </p>
       </section>
       <section className="table-panel">
         <div className="table-title">
-          <h2>Real work · agent runs</h2>
+          <h2>Agent runs</h2>
           <span className="count-chip">{runs.length} registered runs</span>
         </div>
         <p className="run-note">
-          Counters come from local harness metadata. They include prompts, tools, code reads and
-          cache; they do not measure Relory-only tokens or prove savings. Missing counters stay
-          unavailable. MCP time excludes model generation and network latency.
+          Token counts come from the harness. MCP latency covers server processing.
         </p>
         <div className="table-scroll">
           <table>
@@ -211,10 +203,7 @@ export default function LiveRuns({ data, project }: { data: Snapshot; project: s
             );
           })}
         </div>
-        <p className="run-note">
-          Leases and overlap checks are advisory; they do not lock files. Finished leases remain
-          visible for inspection.
-        </p>
+        <p className="run-note">Leases are advisory.</p>
       </section>
       <ActivityTable data={data} events={events} />
     </div>

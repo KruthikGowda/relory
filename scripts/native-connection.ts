@@ -40,16 +40,21 @@ export async function approvedNativeEndpoints(): Promise<string[]> {
   return value;
 }
 type Command = (args: string[], input?: string) => Promise<string>;
-export const keychainCommand: Command = (args, input) =>
+export const keychainCommand = (
+  args: string[],
+  input?: string,
+  maxOutput = 8192,
+  timeoutMs = 5000,
+): Promise<string> =>
   new Promise((accept, reject) => {
     if (process.platform !== 'darwin') return reject(Error('This pilot requires macOS Keychain'));
     const child = spawn('/usr/bin/security', args, { stdio: ['pipe', 'pipe', 'pipe'] });
     let output = '',
       size = 0;
-    const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
+    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
     child.stdout.on('data', (chunk) => {
       size += chunk.length;
-      if (size > 8192) child.kill('SIGKILL');
+      if (size > maxOutput) child.kill('SIGKILL');
       else output += chunk.toString();
     });
     // Never forward Keychain diagnostics or command echoes: batch stdin contains a secret.
@@ -61,7 +66,7 @@ export const keychainCommand: Command = (args, input) =>
     });
     child.once('close', (code) => {
       clearTimeout(timer);
-      if (code !== 0 || size > 8192) reject(Error('Secure storage unavailable'));
+      if (code !== 0 || size > maxOutput) reject(Error('Secure storage unavailable'));
       else accept(output);
     });
     child.stdin.end(input ?? '');

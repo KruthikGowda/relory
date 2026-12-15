@@ -73,7 +73,7 @@ test('an indexed historical candidate cannot replace the latest eligible version
   );
 });
 test('finds exact mixed-case identifiers next to project acronyms in both retrieval paths', async () => {
-  const symbol = 'ReloryAutoRetailCodex20261113v2';
+  const symbol = 'ReloryAutoPORTALcodex20261113v2';
   const created = await seed(
     'Local label validation contract',
     `The ${symbol} interface trims labels.`,

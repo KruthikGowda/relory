@@ -104,15 +104,13 @@ export default function Insights({ data, project }: { data: Snapshot; project: s
             </li>
           </ul>
         )}
-        <small>Time range of the loaded event sample.</small>
       </article>
       <article className="insight-card latency-card">
         <div className="insight-heading">
           <h3>
             <Icon name="clock" size={16} />
-            Response time
+            Server response time
           </h3>
-          <span>Tool dispatch</span>
         </div>
         <div className="latency-values">
           <div>
@@ -130,10 +128,6 @@ export default function Insights({ data, project }: { data: Snapshot; project: s
             </strong>
           </div>
         </div>
-        <small>
-          From {events.length} loaded events; includes outcomes and transport operations. Excludes
-          model time.
-        </small>
       </article>
       <article className="insight-card">
         <div className="insight-heading">
@@ -141,14 +135,13 @@ export default function Insights({ data, project }: { data: Snapshot; project: s
             <Icon name="layers" size={16} />
             Operation mix
           </h3>
-          <span>Sample</span>
         </div>
         <div className="operation-mix">
           {operations.length ? (
             operations.map(([name, count]) => (
               <div key={name}>
                 <div>
-                  <span title={name}>{name}</span>
+                  <span title={name}>{name.replaceAll(/[_.]/g, ' ')}</span>
                   <b>{count}</b>
                 </div>
                 <span className="mix-track">

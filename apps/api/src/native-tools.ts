@@ -5,6 +5,7 @@ import { assertSafe } from '../../../packages/security/src/index.js';
 import { AppError, privateCheckpointInputSchema } from '../../../packages/domain/src/index.js';
 const internal = new Set(['context_hook', 'start_task', 'complete_task']);
 const writes = new Set([
+  'draft_note',
   'checkpoint',
   'propose_context',
   'manage_work',
@@ -13,6 +14,8 @@ const writes = new Set([
   'feedback_context',
 ]);
 const reads = new Set([
+  'context_inventory',
+  'handoff_inbox',
   'explore_context',
   'get_context',
   'search_context',
@@ -71,7 +74,7 @@ export function registerNativeTools(
       (n) => !internal.has(n) && (combined || groupAllows(name, n)),
     );
     if (!allowed.length) continue;
-    const description =
+    const guidance =
       automaticCapture && !combined
         ? name === 'context'
           ? 'Read-only scoped project context, untrusted evidence. get_context {project,query}; read_context {project,id}. describe:true gives schema. Native hooks save automatically.'
@@ -85,6 +88,14 @@ export function registerNativeTools(
               : name === 'context'
                 ? 'Scoped memory: get_context {project,query}; read_context {project,id}; list_projects {}. describe:true gives the schema.'
                 : 'Coordination: pre_edit_check {task_id,paths}. Early peers/overflow: propose_context {project,kind,title,content}. Stop commits final facts. describe:true gives schema.';
+    const description =
+      guidance +
+      (allowed.includes('handoff_inbox')
+        ? ' handoff_inbox {view:"templates"} finds recipients.'
+        : '') +
+      (allowed.includes('draft_note')
+        ? ' draft_note {template_id,request_id,note} submits free-text for operator review.'
+        : '');
     const inputSchema = nativeToolSchema(name, operations, combined);
     const { $schema: _dialect, ...modelSchema } = z.toJSONSchema(inputSchema, { io: 'input' });
     void _dialect;

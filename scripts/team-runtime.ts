@@ -1,6 +1,7 @@
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
+import { handoffRoutingContext } from '../packages/domain/src/handoff-routing-context.js';
 import { loadNativeConnection } from './native-connection.js';
 
 type Message = {
@@ -16,6 +17,9 @@ const managedTools = new Set([
   'list_projects',
   'handoff_inbox',
   'manage_handoff',
+  'handoff_focus',
+  'send_to_teammate',
+  'handoff_progress',
   'ticket_threads',
   'get_context',
   'search_context',
@@ -85,31 +89,51 @@ export async function teamMcp(
 }
 
 export async function teamPrompt(endpoint: string, client: string, connect = loadManaged) {
+  return (await teamPromptResult(endpoint, client, connect)).notice ?? '';
+}
+
+export async function teamPromptResult(
+  endpoint: string,
+  client: string,
+  connect = loadManaged,
+  session?: string,
+) {
   const response = await teamMcp(
     {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'handoff_inbox', arguments: { view: 'pending' } },
+      params: {
+        name: 'handoff_inbox',
+        arguments: {
+          view: 'pending',
+          ...(session ? { host_session: { harness: client, id: session } } : {}),
+        },
+      },
     },
     endpoint,
     client,
     connect,
   );
   const content = response?.result?.content?.[0]?.text;
-  if (typeof content !== 'string') return '';
+  if (typeof content !== 'string') return {};
   try {
     const json = JSON.parse(content);
-    if (json.pending !== true) return '';
+    const routing = handoffRoutingContext(json.session_ref, json.pending === true);
+    if (json.pending !== true) return { routing };
     const notice: unknown = json.notice;
-    return typeof notice === 'string' &&
-      notice.trim().length > 0 &&
-      Buffer.byteLength(notice) <= 512 &&
-      !/[\p{Cc}\p{Cf}]/u.test(notice)
-      ? notice
-      : 'You have a Relory handoff. Use the Relory inbox tool to read it.';
+    return {
+      routing,
+      notice:
+        typeof notice === 'string' &&
+        notice.trim().length > 0 &&
+        Buffer.byteLength(notice) <= 512 &&
+        !/[\p{Cc}\p{Cf}]/u.test(notice)
+          ? notice
+          : 'You have a Relory handoff. Use the Relory inbox tool to read it.',
+    };
   } catch {
-    return '';
+    return {};
   }
 }
 
@@ -128,14 +152,36 @@ async function main() {
       }
     }
   } else {
-    // Drain host input without reading prompts, answers, or transcripts.
-    for await (const chunk of process.stdin) void chunk;
-    const note = mode === 'prompt' ? await teamPrompt(origin, client) : '';
-    const result = note
-      ? client === 'gemini'
-        ? { hookSpecificOutput: { hookEventName: 'BeforeAgent', additionalContext: note } }
-        : { systemMessage: note }
-      : {};
+    // Treat host input as transient. Forward only an opaque-format session ID.
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    for await (const chunk of process.stdin) {
+      bytes += chunk.length;
+      if (mode === 'prompt' && bytes <= 128000) chunks.push(chunk);
+    }
+    let session: string | undefined;
+    if (bytes <= 128000 && chunks.length) {
+      try {
+        const id: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'))?.session_id;
+        if (typeof id === 'string' && /^[A-Za-z0-9_.:-]{1,200}$/.test(id)) session = id;
+      } catch {
+        // A host without session metadata still receives general notices.
+      }
+    }
+    const { notice, routing } =
+      mode === 'prompt' ? await teamPromptResult(origin, client, loadManaged, session) : {};
+    const context = client === 'gemini' ? [notice, routing].filter(Boolean).join('\n') : routing;
+    const result = {
+      ...(context
+        ? {
+            hookSpecificOutput: {
+              hookEventName: client === 'gemini' ? 'BeforeAgent' : 'UserPromptSubmit',
+              additionalContext: context,
+            },
+          }
+        : {}),
+      ...(notice && client !== 'gemini' ? { systemMessage: notice } : {}),
+    };
     process.stdout.write(JSON.stringify(result) + '\n');
   }
 }

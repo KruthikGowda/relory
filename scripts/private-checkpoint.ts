@@ -2,14 +2,20 @@ import { mkdir, open, rename, readdir, lstat, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { z } from 'zod';
 import {
   initializeCaptureProvenance,
   rememberSourceBaseline,
   captureProvenanceHeld,
+  firstPersistentCaptureHoldNotice,
   foreignSourceText,
 } from './capture-provenance.js';
-import { workspaceBaseline, workspaceExportEvidence } from './workspace-capture.js';
+import {
+  linkedWorktreeProjectRoot,
+  workspaceBaseline,
+  workspaceExportEvidence,
+} from './workspace-capture.js';
 import {
   contextHookSchema,
   privateCheckpointInputSchema,
@@ -25,7 +31,7 @@ import {
   normalizePaths,
 } from '../packages/security/src/index.js';
 import { deliverCheckpoint } from './memory-checkpoint.js';
-import { enqueueDurableCheckpoint } from './checkpoint-outbox.js';
+import { enqueueDurableCheckpoint, findPendingTaskCheckpoint } from './checkpoint-outbox.js';
 import { scanContextToolInput } from './context-tool-scan.js';
 import {
   preservesProposalContracts,
@@ -135,6 +141,159 @@ async function write(path: string, value: unknown) {
     await folder.close();
   }
 }
+const TASK_CAPACITY = 2048;
+const TASK_LIFETIME = 86400000;
+// Leave a grace period for hooks that read a task just before it expired.
+const PRUNE_AGE = TASK_LIFETIME + 60 * 60 * 1000;
+const TASK_FILE = /^([0-9a-f]{64})\.task\.json$/;
+
+/** The child holds an OS lock until stdin closes, including when its parent exits. */
+async function withPlatformTaskLock<T>(path: string, operation: () => Promise<T>): Promise<T> {
+  const command =
+    process.platform === 'darwin'
+      ? ['/usr/bin/lockf', '-k', '-t', '5', path, '/bin/cat']
+      : process.platform === 'linux'
+        ? ['/usr/bin/flock', '-w', '5', path, '/bin/cat']
+        : undefined;
+  if (!command) throw Error('Private task lock unavailable');
+  const child = spawn(command[0]!, command.slice(1), { stdio: ['pipe', 'pipe', 'ignore'] });
+  const exited = new Promise<void>((resolve) => {
+    child.once('close', () => resolve());
+    child.once('error', () => resolve());
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      child.once('error', reject);
+      child.once('exit', () => reject(Error('Private task lock unavailable')));
+      child.stdout.once('data', () => resolve());
+      child.stdin.on('error', reject);
+      child.stdin.write('locked\n');
+    });
+    return await operation();
+  } finally {
+    child.stdin.end();
+    await exited;
+  }
+}
+
+/** Use the same OS lock across all supported Node versions. */
+async function withTaskCacheLock<T>(base: string, operation: () => Promise<T>): Promise<T> {
+  const path = join(base, '.task-cache.lock');
+  const file = await open(path, 'ax', 0o600).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EEXIST') throw error;
+    return undefined;
+  });
+  await file?.close();
+  const stat = await lstat(path);
+  if (
+    !stat.isFile() ||
+    stat.isSymbolicLink() ||
+    stat.uid !== process.getuid?.() ||
+    stat.nlink !== 1 ||
+    (stat.mode & 0o077) !== 0
+  )
+    throw Error('Invalid private task lock');
+  return withPlatformTaskLock(path, operation);
+}
+
+/** An unknown, held, partial or pending outbox entry prevents reclamation.
+ * Empty identity directories are retained by the outbox after delivery. */
+async function outboxIsClear(root: string): Promise<boolean> {
+  try {
+    await assertPrivateDirectory(dirname(root));
+    try {
+      await lstat(root);
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === 'ENOENT';
+    }
+    await assertPrivateDirectory(root);
+    if ((await lstat(root)).uid !== process.getuid?.()) return false;
+    const names = await readdir(root);
+    if (names.length > 4096) return false;
+    for (const name of names) {
+      if (!/^[0-9a-f]{64}$/.test(name)) return false;
+      const path = join(root, name);
+      await assertPrivateDirectory(path);
+      if ((await lstat(path)).uid !== process.getuid?.() || (await readdir(path)).length)
+        return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function ownedTask(path: string) {
+  const stat = await lstat(path);
+  if (
+    !stat.isFile() ||
+    stat.isSymbolicLink() ||
+    stat.uid !== process.getuid?.() ||
+    stat.nlink !== 1 ||
+    (stat.mode & 0o077) !== 0
+  )
+    throw Error('Invalid private task file');
+  const task = cachedTaskSchema.parse(await read(path));
+  if (
+    !Number.isSafeInteger(task.created_at) ||
+    task.created_at <= 0 ||
+    task.review_id !== canonicalHash({ task: task.task_id }).slice(0, 12)
+  )
+    throw Error('Invalid private task binding');
+  return { task, stat };
+}
+
+/** Reclaim only validated, long-expired standalone task files. Other files
+ * with the same key may contain selected facts or unconfirmed evidence. */
+async function pruneTaskCache(base: string, names: string[], outbox: string) {
+  if (!(await outboxIsClear(outbox))) return;
+  const companions = new Set(
+    names
+      .filter((name) => /^[0-9a-f]{64}\./.test(name) && !TASK_FILE.test(name))
+      .map((name) => name.slice(0, 64)),
+  );
+  const candidates = names.filter((name) => {
+    const match = TASK_FILE.exec(name);
+    return match && !companions.has(match[1]!);
+  });
+  const cutoff = Date.now() - PRUNE_AGE;
+  let removed = 0;
+  for (let i = 0; i < candidates.length && removed < 64; i += 16) {
+    const batch = await Promise.all(
+      candidates.slice(i, i + 16).map(async (name) => {
+        const path = join(base, name);
+        try {
+          const { task, stat } = await ownedTask(path);
+          return task.created_at > 0 && task.created_at < cutoff && stat.mtimeMs < cutoff
+            ? { path, stat }
+            : undefined;
+        } catch {
+          return undefined;
+        }
+      }),
+    );
+    for (const candidate of batch) {
+      if (!candidate || removed >= 64) continue;
+      // Recheck the inode before unlinking in case an external process changed it.
+      try {
+        const stat = await lstat(candidate.path);
+        if (
+          stat.dev !== candidate.stat.dev ||
+          stat.ino !== candidate.stat.ino ||
+          stat.mtimeMs !== candidate.stat.mtimeMs ||
+          stat.size !== candidate.stat.size ||
+          stat.nlink !== 1 ||
+          stat.uid !== process.getuid?.()
+        )
+          continue;
+        await unlink(candidate.path);
+        removed++;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+    }
+  }
+}
 export async function rememberNativeTask(
   connection: NativeConnection,
   host: NativeIdentity,
@@ -144,6 +303,7 @@ export async function rememberNativeTask(
   automaticCapture = false,
   requiresProvenance = false,
   contextRefs: unknown = [],
+  outboxDirectory?: string,
 ) {
   if (automaticCapture)
     await initializeCaptureProvenance(host, requiresProvenance || foreignSourceText(prompt));
@@ -156,37 +316,39 @@ export async function rememberNativeTask(
   const key = identity(connection, host),
     base = await root(directory),
     path = join(base, `${key}.task.json`);
-  let exists = false;
-  try {
-    await lstat(path);
-    exists = true;
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
-  }
-  if (!exists && (await readdir(base)).filter((n) => n.endsWith('.task.json')).length >= 2048)
-    throw Error('Private task capacity reached');
-  await write(
-    path,
-    cachedTaskSchema.parse({
-      task_id: taskId,
-      review_id: canonicalHash({ task: taskId }).slice(0, 12),
-      created_at: Date.now(),
-      required_symbols,
-      automatic_capture: automaticCapture,
-      context_refs: contextRefs,
-      ...(await (async () => {
-        const baseline = automaticCapture ? await workspaceBaseline(host.cwd) : undefined;
-        if (automaticCapture) await rememberSourceBaseline(host, baseline);
-        return baseline ? { workspace: baseline } : {};
-      })()),
-    }),
-  );
+  const baseline = automaticCapture ? await workspaceBaseline(host.cwd) : undefined;
+  if (automaticCapture) await rememberSourceBaseline(host, baseline);
+  await withTaskCacheLock(base, async () => {
+    const names = await readdir(base);
+    const exists = names.includes(`${key}.task.json`);
+    if (exists) await ownedTask(path);
+    const count = names.filter((name) => name.endsWith('.task.json')).length;
+    if (!exists && (count >= TASK_CAPACITY || (count >= TASK_CAPACITY - 128 && count % 64 === 0))) {
+      await pruneTaskCache(base, names, outboxDirectory ?? join(dirname(base), 'checkpoints'));
+      if (
+        (await readdir(base)).filter((name) => name.endsWith('.task.json')).length >= TASK_CAPACITY
+      )
+        throw Error('Private task capacity reached');
+    }
+    await write(
+      path,
+      cachedTaskSchema.parse({
+        task_id: taskId,
+        review_id: canonicalHash({ task: taskId }).slice(0, 12),
+        created_at: Date.now(),
+        required_symbols,
+        automatic_capture: automaticCapture,
+        context_refs: contextRefs,
+        ...(baseline ? { workspace: baseline } : {}),
+      }),
+    );
+  });
 }
 async function currentTask(connection: NativeConnection, host: NativeIdentity, directory?: string) {
   const key = identity(connection, host),
     base = await root(directory),
     task = cachedTaskSchema.parse(await read(join(base, `${key}.task.json`)));
-  if (Date.now() - task.created_at > 86400000 || task.created_at > Date.now() + 1000)
+  if (Date.now() - task.created_at > TASK_LIFETIME || task.created_at > Date.now() + 1000)
     throw Error('Stale native task');
   return { key, base, task };
 }
@@ -322,6 +484,38 @@ async function boundedResponse(response: Response) {
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
+
+export async function retryClaudeCheckpoint(
+  connection: NativeConnection,
+  host: NativeIdentity,
+  options: { directory?: string; outboxDirectory?: string } = {},
+) {
+  const deadline = performance.now() + 500;
+  if (host.harness !== 'claude' || !host.cwd) return;
+  try {
+    const { task } = await currentTask(connection, host, options.directory);
+    const endpoint = nativeEndpoint(connection);
+    const payload = await findPendingTaskCheckpoint({
+      identity: canonicalHash({ endpoint: endpoint.href, credential: connection.token }),
+      taskId: task.task_id,
+      harness: host.harness,
+      session: host.session,
+      ...(options.outboxDirectory ? { directory: options.outboxDirectory } : {}),
+    });
+    if (!payload || performance.now() >= deadline) return;
+    await deliverCheckpoint(
+      payload,
+      host.harness,
+      endpoint,
+      connection.token,
+      endpoint.pathname === '/mcp',
+      { ...options, quietBacklog: true, currentOnly: true },
+      deadline,
+    );
+  } catch {
+    // A retry is advisory. The normal prompt still runs and unconfirmed evidence stays private.
+  }
+}
 export async function nativePrompt(
   connection: NativeConnection,
   host: NativeIdentity,
@@ -350,14 +544,18 @@ export async function nativePrompt(
   const { cwd: _cwd, ...content } = input;
   void _cwd;
   await assertSafeContextHook(content);
+  const projectRoot =
+    organization && hasWorkspace && host.harness === 'claude'
+      ? await linkedWorktreeProjectRoot(host.cwd)
+      : undefined;
   url.pathname = organization
     ? '/v1/context_hook'
     : url.pathname.replace('/mcp/projects/', '/v1/projects/') + '/context_hook';
-  const result = await boundedResponse(
-    await fetch(url, {
+  const send = (timeout: number) =>
+    fetch(url, {
       method: 'POST',
       redirect: 'error',
-      signal: AbortSignal.timeout(1500),
+      signal: AbortSignal.timeout(timeout),
       headers: {
         authorization: `Bearer ${connection.token}`,
         'content-type': 'application/json',
@@ -368,16 +566,24 @@ export async function nativePrompt(
       },
       body: JSON.stringify({
         ...input,
-        ...(organization && hasWorkspace ? { workspace: host.cwd } : {}),
+        ...(organization && hasWorkspace ? { workspace: projectRoot ?? host.cwd } : {}),
       }),
-    }),
-  );
+    });
+  let response = await send(host.harness === 'claude' ? 1800 : 1500).catch((error: unknown) => {
+    if (host.harness !== 'claude') throw error;
+    return undefined;
+  });
+  if (host.harness === 'claude' && (!response || [502, 503, 504].includes(response.status))) {
+    await response?.body?.cancel();
+    response = await send(1200);
+  }
+  if (!response) throw Error('Context unavailable');
+  const result = await boundedResponse(response);
   if (result.status !== 'ok') throw Error('Context rejected');
   const notice =
     typeof result.systemMessage === 'string' && Buffer.byteLength(result.systemMessage) <= 512
       ? { systemMessage: result.systemMessage }
       : {};
-  if (!hasWorkspace) return notice;
   let output = result.hookSpecificOutput;
   let includedTicket = false;
   if (
@@ -630,13 +836,16 @@ export async function finishAutomaticCapture(
     phase = 'workspace_capture';
     const exports = await workspaceExportEvidence(host.cwd, taskInfo.task.workspace);
     evidence = [answer, ...exports].join('\n\n');
+    // Interrupted turns can have neither assistant text nor workspace evidence.
+    if (!evidence.trim()) return {};
     phase = 'evidence_screen';
     await assertSafe({ content: evidence });
-    phase = 'capsule';
+    phase = 'observation_limits';
     captured = automaticAnswerObservations(evidence);
     // This path copies all observed evidence, not an agent-selected summary.
     // A primary-answer naming mistake must not discard otherwise useful facts.
     // Explicit selected checkpoints retain their declaration/coverage guards.
+    phase = 'checkpoint_schema';
     const payload = contextHookSchema.parse({
       event: 'stop',
       harness: host.harness,
@@ -651,6 +860,7 @@ export async function finishAutomaticCapture(
         selection_hash: canonicalHash(captured.proposals),
       },
     });
+    phase = 'selected_contract_coverage';
     try {
       const coverage = (await read(
         join(taskInfo.base, `${taskInfo.key}.${taskInfo.task.review_id}.coverage.json`),
@@ -697,6 +907,7 @@ export async function finishAutomaticCapture(
     }
     return result;
   } catch (error) {
+    if (phase === 'task_binding' && (error as NodeJS.ErrnoException)?.code === 'ENOENT') return {};
     const code =
       error &&
       typeof error === 'object' &&
@@ -712,6 +923,18 @@ export async function finishAutomaticCapture(
     // Rejected/unscreened source is represented only by a hash, never persisted here.
     try {
       if (taskInfo) {
+        const heldPath = join(
+          taskInfo.base,
+          `${taskInfo.key}.${taskInfo.task.review_id}.capture-held.json`,
+        );
+        const sourceHash = canonicalHash({ answer });
+        const prior = await read(heldPath).catch(() => undefined);
+        if (
+          prior?.source_hash === sourceHash &&
+          prior.failure_phase === phase &&
+          prior.failure_code === code
+        )
+          return {};
         let safe = false;
         try {
           if (!provenanceHeld) {
@@ -721,28 +944,25 @@ export async function finishAutomaticCapture(
         } catch {
           /* no candidate content on disk */
         }
-        await write(
-          join(taskInfo.base, `${taskInfo.key}.${taskInfo.task.review_id}.capture-held.json`),
-          {
-            task_id: taskInfo.task.task_id,
-            source_hash: canonicalHash({ answer }),
-            status: 'unconfirmed',
-            capture_profile: 'automatic-2026-11-16.1',
-            failure_phase: phase,
-            failure_code: code,
-            ...(safe
-              ? { safe_observation: evidence }
-              : await (async () => {
-                  try {
-                    if (provenanceHeld) return {};
-                    await assertSafe({ content: answer });
-                    return { safe_observation: answer };
-                  } catch {
-                    return {};
-                  }
-                })()),
-          },
-        );
+        await write(heldPath, {
+          task_id: taskInfo.task.task_id,
+          source_hash: sourceHash,
+          status: 'unconfirmed',
+          capture_profile: 'automatic-2026-11-16.1',
+          failure_phase: phase,
+          failure_code: code,
+          ...(safe
+            ? { safe_observation: evidence }
+            : await (async () => {
+                try {
+                  if (provenanceHeld) return {};
+                  await assertSafe({ content: answer });
+                  return { safe_observation: answer };
+                } catch {
+                  return {};
+                }
+              })()),
+        });
       }
       await deliverCheckpoint(
         contextHookSchema.parse({
@@ -763,9 +983,24 @@ export async function finishAutomaticCapture(
     } catch {
       /* retain original failure, never report a successful save */
     }
+    if (phase === 'provenance' && host.harness === 'claude') {
+      if (!(await firstPersistentCaptureHoldNotice(host))) return {};
+      return {
+        systemMessage:
+          'Relory withheld automatic memory because this turn may include unverified sources. To resume automatic saves, use a fresh project chat and read local files with Read or rg.',
+      };
+    }
+    const details: Record<string, string> = {
+      observation_limits: 'the observation exceeded capture limits or used an unsupported format',
+      checkpoint_schema: 'the memory payload failed validation',
+      selected_contract_coverage: 'a previously selected contract is still pending',
+      provenance: 'source publication requires verified provenance',
+    };
+    const detail = details[phase];
     return {
-      systemMessage:
-        'Relory could not confirm this observation capture. Safe oversized evidence is held locally; rejected content was not uploaded. The answer was left unchanged.',
+      systemMessage: detail
+        ? `Relory did not save this observation because ${detail}.`
+        : 'Relory could not confirm this observation capture.',
     };
   }
 }

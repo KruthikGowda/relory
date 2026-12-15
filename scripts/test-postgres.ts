@@ -2317,7 +2317,7 @@ try {
     'Running integration suite against isolated PostgreSQL 18 with a restricted application connection.\n',
   );
   const exit = await new Promise<number>((resolve) => {
-    const child = spawn(process.execPath, ['node_modules/vitest/vitest.mjs', 'run'], {
+    const child = spawn(process.execPath, ['scripts/test-isolated.mjs'], {
       stdio: 'inherit',
       env: { ...process.env, TEST_POSTGRES_URL: url.toString(), TEST_APP_PASSWORD: appPassword },
     });

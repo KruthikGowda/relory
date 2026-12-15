@@ -11,6 +11,49 @@ import {
 } from '../packages/security/src/index.js';
 
 type Row = Record<string, unknown>;
+
+async function readQueuedCheckpoint(path: string, name: string) {
+  const value = JSON.parse((await readPrivateFile(path, 32768)).toString('utf8')) as Row;
+  if (value.version !== 1 || Object.keys(value).some((k) => !['version', 'payload'].includes(k)))
+    throw Error('Invalid private queue entry');
+  const payload = contextHookSchema.parse(value.payload);
+  if (!payload.checkpoint || canonicalHash(payload) + '.json' !== name)
+    throw Error('Private queue integrity mismatch');
+  return payload;
+}
+
+/** Only a screened pending entry for this exact old task can be recovered at prompt time. */
+export async function findPendingTaskCheckpoint(options: {
+  identity: string;
+  taskId: string;
+  harness: ContextHook['harness'];
+  session: string;
+  directory?: string;
+}) {
+  if (!/^[0-9a-f]{64}$/.test(options.identity)) throw Error('Invalid queue identity');
+  const root = options.directory ?? join(homedir(), '.relory', 'checkpoints');
+  const folder = join(root, options.identity);
+  try {
+    await assertPrivateDirectory(dirname(root));
+    await assertPrivateDirectory(root);
+    await assertPrivateDirectory(folder);
+    for (const name of (await readdir(folder))
+      .filter((name) => /^[0-9a-f]{64}\.json$/.test(name))
+      .slice(0, 8)) {
+      const payload = await readQueuedCheckpoint(join(folder, name), name).catch(() => undefined);
+      if (
+        payload?.checkpoint?.task_id === options.taskId &&
+        payload.harness === options.harness &&
+        payload.client_session_id === options.session
+      ) {
+        await assertSafeContextHook(payload);
+        return payload;
+      }
+    }
+  } catch (error) {
+    if ((error as { code?: string }).code !== 'ENOENT') throw error;
+  }
+}
 export class CheckpointTransportError extends Error {
   constructor(public status?: number) {
     super('Checkpoint transport unavailable');
@@ -121,6 +164,7 @@ export async function commitDurableCheckpoint(options: {
   identity: string;
   directory?: string;
   timeoutMs: number;
+  currentOnly?: boolean;
   post(payload: ContextHook, signal: AbortSignal): Promise<Row>;
 }) {
   const deadline = performance.now() + options.timeoutMs;
@@ -131,7 +175,9 @@ export async function commitDurableCheckpoint(options: {
   // Current publication first; at most one old entry in the same total deadline.
   const work: (string | null)[] = [
     inline ? null : name,
-    ...entries.filter((x) => x !== name && x.endsWith('.json')).slice(0, 1),
+    ...(options.currentOnly
+      ? []
+      : entries.filter((x) => x !== name && x.endsWith('.json')).slice(0, 1)),
   ];
   for (const item of work) {
     if (performance.now() >= deadline) {
@@ -142,15 +188,7 @@ export async function commitDurableCheckpoint(options: {
     try {
       let payload = options.payload;
       if (path) {
-        const value = JSON.parse((await readPrivateFile(path, 32768)).toString('utf8')) as Row;
-        if (
-          value.version !== 1 ||
-          Object.keys(value).some((k) => !['version', 'payload'].includes(k))
-        )
-          throw Error('Invalid private queue entry');
-        payload = contextHookSchema.parse(value.payload);
-        if (!payload.checkpoint || canonicalHash(payload) + '.json' !== item)
-          throw Error('Private queue integrity mismatch');
+        payload = await readQueuedCheckpoint(path, item!);
         await assertSafeContextHook(payload);
       }
       const result = await options.post(

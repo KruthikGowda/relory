@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { scanContextToolInput } from '../scripts/context-tool-scan.js';
 import { newToken } from '../packages/security/src/index.js';
-const cwd = '/Users/fixture/CodeBases/Payments';
+const cwd = '/Users/fixture/CodeBases/ExamplePartner';
 test('scans publication content while accepting an exact native workspace hint', async () => {
   await expect(
     scanContextToolInput({ workspace: cwd, title: 'Contract' }, cwd),

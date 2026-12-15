@@ -27,6 +27,9 @@ const operations = [
   'project.sharing.set',
   'project.reusable.set',
   'project.agent_contracts.set',
+  'project.exploration_hops.set',
+  'project.exploration_exception.set',
+  'project.exploration_exception.revoke',
   'session.create',
   'session.list',
   'session.revoke',
@@ -278,6 +281,88 @@ async function runAdmin(): Promise<void> {
             details: { enabled: enabled === 'true' },
           });
           output = `reusable_sharing=${enabled}`;
+          break;
+        }
+        case 'project.exploration_hops.set': {
+          rejectUnknown(values, ['project', 'reader', 'contributor', 'maintainer']);
+          const projectId = required(values, 'project');
+          const ceilings = ['reader', 'contributor', 'maintainer'].map((role) => {
+            const value = required(values, role);
+            if (!/^[0-3]$/.test(value)) throw Error('Hop ceilings must be between zero and three');
+            return Number(value);
+          });
+          const updated = await client.query(
+            `INSERT INTO app.project_exploration_limits
+               (organization_id,project_id,reader_hops,contributor_hops,maintainer_hops)
+             SELECT organization_id,id,$2,$3,$4 FROM app.projects WHERE id=$1
+             ON CONFLICT (project_id) DO UPDATE SET reader_hops=excluded.reader_hops,
+               contributor_hops=excluded.contributor_hops,maintainer_hops=excluded.maintainer_hops
+             RETURNING organization_id`,
+            [projectId, ...ceilings],
+          );
+          const row = updated.rows[0];
+          if (!row) throw Error('Project not found');
+          await audit(client, {
+            organizationId: String(row.organization_id),
+            projectId,
+            targetId: projectId,
+            operation,
+            details: { reader: ceilings[0], contributor: ceilings[1], maintainer: ceilings[2] },
+          });
+          output = 'exploration_hops=updated';
+          break;
+        }
+        case 'project.exploration_exception.set':
+        case 'project.exploration_exception.revoke': {
+          const add = operation.endsWith('.set');
+          rejectUnknown(values, [
+            'project',
+            'target-project',
+            'subject',
+            ...(add ? ['minutes'] : []),
+          ]);
+          const projectId = required(values, 'project');
+          const target = required(values, 'target-project');
+          const subject = required(values, 'subject');
+          const minutes = add ? Number(required(values, 'minutes')) : 0;
+          if (
+            projectId === target ||
+            (add && (!Number.isInteger(minutes) || minutes < 1 || minutes > 30))
+          )
+            throw Error('Exception requires a different project and at most 30 minutes');
+          const changed = add
+            ? await client.query(
+                `INSERT INTO app.project_exploration_exceptions
+                   (organization_id,project_id,target_id,subject_id,role,max_hops,expires_at)
+                 SELECT m.organization_id,m.project_id,provider.project_id,m.subject_id,m.role,3,
+                   clock_timestamp()+make_interval(mins=>$4::int)
+                 FROM app.memberships m
+                 JOIN app.project_exploration_limits l ON l.project_id=m.project_id AND l.organization_id=m.organization_id
+                 JOIN app.memberships provider ON provider.organization_id=m.organization_id
+                   AND provider.subject_id=m.subject_id AND provider.project_id=$2
+                 WHERE m.project_id=$1 AND m.subject_id=$3
+                 AND CASE m.role WHEN 'reader' THEN l.reader_hops WHEN 'contributor' THEN l.contributor_hops
+                   WHEN 'maintainer' THEN l.maintainer_hops END IN (1,2)
+                 ON CONFLICT (project_id,target_id,subject_id) DO UPDATE
+                   SET role=excluded.role,expires_at=excluded.expires_at,max_hops=excluded.max_hops
+                 RETURNING organization_id`,
+                [projectId, target, subject, minutes],
+              )
+            : await client.query(
+                `DELETE FROM app.project_exploration_exceptions
+                 WHERE project_id=$1 AND target_id=$2 AND subject_id=$3 RETURNING organization_id`,
+                [projectId, target, subject],
+              );
+          const row = changed.rows[0];
+          if (!row) throw Error('Eligible exploration exception not found');
+          await audit(client, {
+            organizationId: String(row.organization_id),
+            projectId,
+            targetId: subject,
+            operation,
+            details: { target_project_id: target, ...(add ? { minutes } : {}) },
+          });
+          output = add ? 'exploration_exception=updated' : 'exploration_exception=revoked';
           break;
         }
         case 'project.agent_contracts.set': {

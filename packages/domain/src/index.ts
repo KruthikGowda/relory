@@ -223,6 +223,23 @@ export const exploreSchema = z.strictObject({
   limit: z.number().int().min(1).max(10).default(5),
   max_bytes: z.number().int().min(512).max(12000).default(2500),
 });
+// A project-local metadata page. Continuations must carry the original snapshot.
+export const inventorySnapshotSchema = z.strictObject({
+  revision: z.string().regex(/^\d{1,20}$/),
+  epoch: z.string().regex(/^[a-f0-9]{32}$/),
+  at: z.iso.datetime({ offset: true }),
+});
+export const inventorySchema = z
+  .strictObject({
+    after: uuid.optional(),
+    snapshot: inventorySnapshotSchema.optional(),
+    limit: z.number().int().min(1).max(100).optional(),
+  })
+  .refine((value) => Boolean(value.after) === Boolean(value.snapshot), {
+    message: 'Continuation requires its snapshot',
+  });
+export type Inventory = z.infer<typeof inventorySchema>;
+export type InventorySnapshot = z.infer<typeof inventorySnapshotSchema>;
 export const searchSchema = z.strictObject({
   query: z.string().trim().min(1).max(512),
   cursor: z.string().max(128).optional(),
@@ -258,6 +275,7 @@ export const startTaskSchema = z.strictObject({
 export const readSchema = z.strictObject({
   id: uuid,
   discovery_scope: z.enum(['project', 'authorized_projects']).optional(),
+  inventory_snapshot: inventorySnapshotSchema.optional(),
   version: z.number().int().positive().optional(),
   section: z
     .strictObject({

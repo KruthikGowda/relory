@@ -53,8 +53,8 @@ test('PascalCase interfaces focus retrieval even when a large coding request men
     'ButtonProps',
   );
   for (const symbol of ['APIClient', 'HTMLElement', 'OAuthClient', 'S3Client'])
-    expect(lifecycleQuery(`Consume ${symbol} in RETAIL.`)).toBe(symbol);
-  expect(lifecycleQuery('Review RETAIL behavior.')).toBe('Review RETAIL behavior');
+    expect(lifecycleQuery(`Consume ${symbol} in PORTAL.`)).toBe(symbol);
+  expect(lifecycleQuery('Review PORTAL behavior.')).toBe('Review PORTAL behavior');
 });
 test('native pack budgets trim work and related previews as well as memories without losing warnings', () => {
   const value = {

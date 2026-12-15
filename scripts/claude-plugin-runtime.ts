@@ -1,9 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
+import { homedir, userInfo } from 'node:os';
 import { runNativeMemory } from './native-memory.js';
 import { nativeCapsuleBootstrap } from './native-lifecycle-settings.js';
 import { scanContextToolInput } from './context-tool-scan.js';
+import { keychainCommand, validateNativeConnection } from './native-connection.js';
 
 const notReady =
   'Relory is not configured correctly. Open /plugin configure for Relory, select the approved MCP URL and enter your teammate token. Node 22+ must be available. Memory save is unconfirmed.';
@@ -44,11 +46,36 @@ export function pluginConnection(
   if (!token || !/^ctx_[A-Za-z0-9_-]{43}$/.test(token)) throw Error('Invalid plugin options');
   return { url: pluginEndpoint(env, approved), token };
 }
+export async function readClaudePluginConnection(
+  url: string,
+  env: Record<string, string | undefined>,
+  command = (args: string[], input?: string, maxOutput?: number) =>
+    keychainCommand(args, input, maxOutput, 1500),
+) {
+  // The fixed macOS service belongs to Claude's default profile. A custom
+  // profile must supply its own plugin options through the native hook.
+  if (env.CLAUDE_CONFIG_DIR && resolve(env.CLAUDE_CONFIG_DIR) !== resolve(homedir(), '.claude'))
+    throw Error('Claude plugin options unavailable for this profile');
+  const credentials = JSON.parse(
+    await command(
+      ['find-generic-password', '-s', 'Claude Code-credentials', '-a', userInfo().username, '-w'],
+      undefined,
+      1024 * 1024,
+    ),
+  );
+  // Do not use Claude's login or other plugins' credentials. Do not cache
+  // a copy of this token, so rotation in Claude applies on the next hook.
+  return validateNativeConnection(
+    { url, token: credentials?.pluginSecrets?.['relory@relory-team']?.api_token },
+    [url],
+  );
+}
 export async function runPluginHook(
   action: string,
   raw: string,
   env: Record<string, string | undefined>,
   approved: readonly string[],
+  loadHookConnection = (url: string) => readClaudePluginConnection(url, env),
 ): Promise<string | undefined> {
   try {
     if (Number(process.versions.node.split('.')[0]) < 22 || Buffer.byteLength(raw) > 1024 * 1024)
@@ -72,7 +99,30 @@ export async function runPluginHook(
         return '{}';
       }
     }
-    const connection = pluginConnection(env, approved);
+    const url = pluginEndpoint(env, approved);
+    if (action === 'claude-headers' && env.CLAUDE_CODE_MCP_SERVER_URL !== url)
+      throw Error('MCP endpoint mismatch');
+    const defaultProfile =
+      !env.CLAUDE_CONFIG_DIR || resolve(env.CLAUDE_CONFIG_DIR) === resolve(homedir(), '.claude');
+    const configured = env.CLAUDE_PLUGIN_OPTION_API_TOKEN;
+    // An existing Claude session can keep its original plugin option after a rotation.
+    const fresh =
+      defaultProfile && (new URL(url).protocol === 'https:' || !configured)
+        ? await loadHookConnection(url).catch(() => undefined)
+        : undefined;
+    if (fresh && (fresh.url !== url || !/^ctx_[A-Za-z0-9_-]{43}$/.test(fresh.token)))
+      throw Error('Invalid fresh connection');
+    // Claude still owns the configured MCP header for profiles without a readable Keychain item.
+    if (action === 'claude-headers' && !fresh && !configured) return '{}';
+    const connection = fresh ?? pluginConnection(env, approved);
+    if (action === 'claude-headers') {
+      return JSON.stringify({
+        Authorization: `Bearer ${connection.token}`,
+        'X-Relory-Harness': 'claude',
+        'X-Relory-Checkpoint': '4',
+        'X-Relory-Capture': '1',
+      });
+    }
     if (['guard', 'checkpoint', 'prompt'].includes(action))
       return JSON.stringify(await runNativeMemory(raw, 'claude', connection));
     if (action === 'session-start') {
@@ -81,13 +131,17 @@ export async function runPluginHook(
       return JSON.stringify({
         hookSpecificOutput: {
           hookEventName: 'SessionStart',
-          additionalContext: nativeCapsuleBootstrap,
+          additionalContext:
+            nativeCapsuleBootstrap +
+            ' Use Read or bounded rg searches for project files. Unverified shell and external reads can put automatic memory on hold for this chat.',
         },
       });
     }
     throw Error();
   } catch {
-    return action === 'guard' ? deny : JSON.stringify({ systemMessage: notReady });
+    if (action === 'guard') return deny;
+    if (action === 'claude-headers') throw Error('Relory MCP credentials unavailable');
+    return action === 'session-start' ? JSON.stringify({ systemMessage: notReady }) : '{}';
   }
 }
 async function main() {
@@ -95,7 +149,7 @@ async function main() {
   let size = 0;
   const chunks: Buffer[] = [];
   try {
-    for await (const chunk of process.stdin) {
+    for await (const chunk of action === 'claude-headers' ? [] : process.stdin) {
       const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       size += b.length;
       if (size > 1024 * 1024) throw Error();
@@ -118,9 +172,17 @@ async function main() {
     );
     if (result) process.stdout.write(result + '\n');
   } catch {
-    process.stdout.write(
-      (action === 'guard' ? deny : JSON.stringify({ systemMessage: notReady })) + '\n',
-    );
+    if (action === 'claude-headers') {
+      process.exitCode = 1;
+      return;
+    }
+    const output =
+      action === 'guard'
+        ? deny
+        : action === 'session-start'
+          ? JSON.stringify({ systemMessage: notReady })
+          : '{}';
+    process.stdout.write(output + '\n');
   }
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) void main();

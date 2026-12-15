@@ -82,6 +82,7 @@ export async function collectAdminSnapshot(sql: Sql, organization: string) {
   }
   return {
     generated_at: new Date().toISOString(),
+    coverage: { records_truncated: records.length > 400, events_truncated: events.length > 200 },
     organization_id: organization,
     organization_name: organizationRows[0]!.name,
     window_hours: 24,

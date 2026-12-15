@@ -29,8 +29,8 @@ beforeAll(async () => {
     );
   }
   for (const [id, name] of [
-    [f.project, 'RETAIL'],
-    [f.consumer, 'Payments'],
+    [f.project, 'PORTAL'],
+    [f.consumer, 'ExamplePartner'],
   ])
     await f.owner.query('UPDATE app.projects SET name=$2 WHERE id=$1', [id, name]);
   await f.owner.query(
@@ -86,7 +86,7 @@ const invoke = async (harness: string, name: string, input: object) => {
   return { ...response.result, data: JSON.parse(response.result.content[0].text) };
 };
 
-for (const project of ['RETAIL', 'Payments'])
+for (const project of ['PORTAL', 'ExamplePartner'])
   for (const harness of ['claude', 'codex', 'pi'])
     test(`${harness} in ${project} can route an advisory check without losing isolation or peer protection`, async () => {
       const workspace = `/work/${project}`;
@@ -181,7 +181,10 @@ for (const project of ['RETAIL', 'Payments'])
           (await f.owner.query('SELECT paths FROM app.work_leases WHERE id=$1', [own.lease_id]))
             .rows[0]?.paths,
         ).toEqual([path]);
-        const wrongProject = await check(own.id, project === 'RETAIL' ? 'Payments' : 'RETAIL');
+        const wrongProject = await check(
+          own.id,
+          project === 'PORTAL' ? 'ExamplePartner' : 'PORTAL',
+        );
         expect(wrongProject.isError).toBe(true);
         const readTool = await invoke(harness, 'context', {
           operation: 'pre_edit_check',

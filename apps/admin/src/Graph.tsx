@@ -26,18 +26,17 @@ const glyph: Record<GraphItem['kind'], IconName> = {
   memory: 'memory',
   session: 'agent',
 };
-const modes: { id: GraphMode; title: string; caption: string; icon: IconName }[] = [
-  { id: 'atlas', title: '3D atlas', caption: 'Explore the knowledge space', icon: 'orbit' },
-  { id: 'spaces', title: 'Project spaces', caption: 'Where context belongs', icon: 'spaces' },
-  { id: 'mindmap', title: 'Mind map', caption: 'Project-centered context', icon: 'map' },
-  { id: 'dependencies', title: 'Dependencies', caption: 'What relies on what', icon: 'link' },
-  { id: 'access', title: 'Agent access', caption: 'Observed record references', icon: 'activity' },
+const modes: { id: GraphMode; title: string; icon: IconName }[] = [
+  { id: 'spaces', title: 'Project spaces', icon: 'spaces' },
+  { id: 'mindmap', title: 'Mind map', icon: 'map' },
+  { id: 'dependencies', title: 'Dependencies', icon: 'link' },
+  { id: 'access', title: 'Agent access', icon: 'activity' },
   {
     id: 'matrix',
     title: 'Relationship matrix',
-    caption: 'Scan dense dependencies',
     icon: 'matrix',
   },
+  { id: 'atlas', title: '3D atlas', icon: 'orbit' },
 ];
 function ContextNodeCard({ data, selected }: NodeProps<ContextNode>) {
   return (
@@ -182,13 +181,10 @@ function DependencyMatrix({
   return (
     <div className="matrix-scroll">
       <table className="dependency-matrix">
-        <caption>
-          Consumer rows → provider columns. A filled cell is a stored dependency; an empty cell
-          makes no access claim.
-        </caption>
+        <caption>Rows are consumers. Columns are providers.</caption>
         <thead>
           <tr>
-            <th scope="col">CONSUMER ↓ / PROVIDER →</th>
+            <th scope="col">Consumer / provider</th>
             {view.items.map((p) => (
               <th scope="col" key={p.id}>
                 <span>{p.title}</span>
@@ -221,7 +217,7 @@ function DependencyMatrix({
                         <Icon name="link" size={16} />
                       </button>
                     ) : (
-                      <span aria-label="No stored dependency">·</span>
+                      <span className="sr-only">No stored dependency</span>
                     )}
                   </td>
                 );
@@ -235,7 +231,7 @@ function DependencyMatrix({
 }
 
 export function GraphExplorer({ data, project }: { data: Snapshot; project: string }) {
-  const [mode, setMode] = useState<GraphMode>('atlas');
+  const [mode, setMode] = useState<GraphMode>('spaces');
   const [expanded, setExpanded] = useState(false);
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -290,7 +286,7 @@ export function GraphExplorer({ data, project }: { data: Snapshot; project: stri
   return (
     <section className={`explorer ${wide ? 'expanded' : ''}`}>
       <div className="view-options" aria-label="Graph perspectives">
-        {modes.map((m, i) => (
+        {modes.map((m) => (
           <button
             key={m.id}
             aria-pressed={mode === m.id}
@@ -300,12 +296,8 @@ export function GraphExplorer({ data, project }: { data: Snapshot; project: stri
               setSearch('');
             }}
           >
-            <span className="view-number">0{i + 1}</span>
-            <Icon name={m.icon} size={22} />
-            <span>
-              <strong>{m.title}</strong>
-              <small>{m.caption}</small>
-            </span>
+            <Icon name={m.icon} size={17} />
+            {m.title}
           </button>
         ))}
       </div>
@@ -313,7 +305,6 @@ export function GraphExplorer({ data, project }: { data: Snapshot; project: stri
         <div className="canvas-panel">
           <div className="canvas-toolbar">
             <span className="canvas-title">
-              <span className="status-dot" />
               {modes.find((m) => m.id === mode)?.title}
               <small>
                 {view.items.length} nodes · {relationshipCount} links
@@ -394,53 +385,46 @@ export function GraphExplorer({ data, project }: { data: Snapshot; project: stri
             ) : (
               <div className="graph-empty">
                 <Icon name={mode === 'access' ? 'activity' : 'spaces'} size={40} />
-                <h3>
-                  {mode === 'access'
-                    ? 'No linked activity in this sample'
-                    : 'A little space to grow'}
-                </h3>
+                <h3>{mode === 'access' ? 'No linked activity' : 'No nodes in this view'}</h3>
                 <p>
                   {mode === 'access'
-                    ? 'Successful events need a loaded session and a matching record reference. Other activity is still visible below.'
+                    ? 'Record references appear here when their session and record are loaded.'
                     : 'Projects will appear after the collector includes them.'}
                 </p>
               </div>
             )}
-            <div className="graph-watermark">
-              relory<span>CONTEXT ATLAS</span>
-            </div>
           </div>
           <div className="canvas-caption">
             <span>
               {mode === 'atlas'
-                ? 'Project anchors · context satellites · mint membership · amber dependencies · lilac references'
+                ? 'Mint: membership · amber: dependencies · lilac: references'
                 : mode === 'mindmap'
-                  ? 'Radial project membership · context organization, not inferred semantics'
+                  ? 'Nodes are grouped by project.'
                   : mode === 'spaces'
-                    ? 'Containment = project membership · amber = depends on'
+                    ? 'Boxes group project members. Amber lines show dependencies.'
                     : mode === 'dependencies' || mode === 'matrix'
-                      ? 'Directed consumer → provider · stored dependencies only'
-                      : 'Dashed session → record · references, including publish and retrieval'}
+                      ? 'Dependencies point from consumer to provider.'
+                      : 'Dashed lines show published or retrieved record references.'}
             </span>
             <small>
               {view.omittedLinks > 0
                 ? `${view.omittedLinks} reference links hidden · 600-link display cap`
                 : ['spaces', 'atlas', 'mindmap'].includes(mode) && !expanded && view.omitted > 0
                   ? `${view.omitted} members hidden · expand to see all loaded`
-                  : 'Metadata only · snapshot, not a live connection'}
+                  : null}
             </small>
           </div>
         </div>
         <aside className="inspector">
           <div className="inspector-title">
-            <span className="eyebrow">EXPLORER</span>
             <Icon name="inspect" size={17} />
+            <h2>Inspector</h2>
           </div>
           <label className="node-search">
             <Icon name="search" size={15} />
             <input
               aria-label="Find a graph node"
-              placeholder="Find a project, person or context…"
+              placeholder="Find a node…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -490,17 +474,7 @@ export function GraphExplorer({ data, project }: { data: Snapshot; project: stri
             </>
           ) : (
             <>
-              <div className="inspector-art">
-                <span />
-                <span />
-                <Icon name="map" size={50} />
-              </div>
-              <h3>
-                Follow the knowledge.
-                <br />
-                Find the people.
-              </h3>
-              <p>Select a node to trace its neighborhood and inspect its metadata.</p>
+              <p>Select a node to see its details.</p>
               <div className="node-counts">
                 {(['project', 'memory', 'session'] as const).map((kind) => (
                   <div key={kind}>
@@ -516,10 +490,6 @@ export function GraphExplorer({ data, project }: { data: Snapshot; project: stri
                   </div>
                 ))}
               </div>
-              <small>
-                Loaded snapshot counts. Lines describe structure and observed references; they do
-                not grant access or prove a result was used.
-              </small>
             </>
           )}
         </aside>

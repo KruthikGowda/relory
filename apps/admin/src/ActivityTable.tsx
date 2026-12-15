@@ -1,6 +1,6 @@
 import type { Activity, Snapshot } from './types';
 import { Icon } from './Icons';
-import { projectName, userName, clientName } from './labels';
+import { formatBytes, projectName, userName, clientName } from './labels';
 const operationNames: Record<string, string> = {
   'context_hook.prompt': 'Task context prepared',
   'context_hook.before_edit': 'Before-edit context check',
@@ -30,8 +30,6 @@ export function ActivityTable({
   limit?: number;
   onExpand?: () => void;
 }) {
-  const bytes = (n: number) =>
-    new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n) + ' B';
   return (
     <section className="table-panel">
       <div className="table-title">
@@ -62,16 +60,12 @@ export function ActivityTable({
                 <tr key={e.id}>
                   <td>{new Date(e.created_at).toLocaleTimeString()}</td>
                   <td>
-                    <b>
-                      {operationNames[e.operation] ??
-                        e.operation.replaceAll('_', ' ').replaceAll('.', ' · ')}
-                    </b>
-                    <small>
-                      {e.operation} · {e.transport.toUpperCase()}
-                    </small>
+                    <b>{operationNames[e.operation] ?? e.operation.replaceAll(/[_.]/g, ' ')}</b>
+                    <small>{e.transport.toUpperCase()}</small>
                     {e.records.length > 0 && (
                       <details className="references">
                         <summary>
+                          <Icon name="chevron" size={14} />
                           {e.records.length} context reference{e.records.length === 1 ? '' : 's'}
                         </summary>
                         {e.records.map((r, i) => (
@@ -102,7 +96,7 @@ export function ActivityTable({
                     </small>
                   </td>
                   <td>
-                    {bytes(e.input_bytes)} / {bytes(e.output_bytes)}
+                    {formatBytes(e.input_bytes)} / {formatBytes(e.output_bytes)}
                   </td>
                   <td>
                     <span className="duration">
@@ -112,8 +106,12 @@ export function ActivityTable({
                   </td>
                   <td>
                     <span className={'pill ' + e.outcome}>
-                      <Icon name={e.outcome === 'ok' ? 'check' : 'warning'} size={11} />
-                      {e.outcome}
+                      <Icon name={e.outcome === 'ok' ? 'check' : 'warning'} size={14} />
+                      {e.outcome === 'ok'
+                        ? 'Successful'
+                        : e.outcome === 'denied'
+                          ? 'Denied'
+                          : 'Error'}
                     </span>
                   </td>
                 </tr>

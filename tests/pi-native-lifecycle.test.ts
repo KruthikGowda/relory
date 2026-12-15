@@ -16,8 +16,8 @@ const url = 'http://127.0.0.1:3197/mcp',
 beforeAll(async () => {
   f = await fixture();
   token = newToken();
-  await f.owner.query("UPDATE app.projects SET name='RETAIL' WHERE id=$1", [f.project]);
-  await f.owner.query("UPDATE app.projects SET name='Payments' WHERE id=$1", [f.consumer]);
+  await f.owner.query("UPDATE app.projects SET name='PORTAL' WHERE id=$1", [f.project]);
+  await f.owner.query("UPDATE app.projects SET name='ExamplePartner' WHERE id=$1", [f.consumer]);
   await f.owner.query(
     "INSERT INTO app.organization_memberships VALUES($1,$2,'maintainer',false,false)",
     [f.org, f.subject],
@@ -118,7 +118,7 @@ const settle = {
 const code =
   '```ts\nexport interface RetryCapture { attempts: 4; delayMs: 125 }\nexport declare function retryCapture(input: RetryCapture): Promise<string>;\n```';
 const fact = { kind: 'api_contract', title: 'RetryCapture', content: code };
-test.each(['RETAIL', 'Payments'])(
+test.each(['PORTAL', 'ExamplePartner'])(
   'Pi saves privately in %s, with no final-answer dependency or success acknowledgement',
   async (project) => {
     const r = await runtime(project);
@@ -140,13 +140,16 @@ test.each(['RETAIL', 'Payments'])(
     expect(logs.join('')).not.toContain('RetryCapture');
   },
 );
-test.each(['RETAIL', 'Payments'])('Pi empty review is private and quiet in %s', async (project) => {
-  const r = await runtime(project);
-  expect(await r.checkpoint([])).not.toHaveProperty('isError', true);
-  expect(await r.hooks.beforeSettle(settle, r.ctx)).toBeUndefined();
-});
+test.each(['PORTAL', 'ExamplePartner'])(
+  'Pi empty review is private and quiet in %s',
+  async (project) => {
+    const r = await runtime(project);
+    expect(await r.checkpoint([])).not.toHaveProperty('isError', true);
+    expect(await r.hooks.beforeSettle(settle, r.ctx)).toBeUndefined();
+  },
+);
 test('normal completion is captured automatically without a model checkpoint or continuation', async () => {
-  const r = await runtime('RETAIL');
+  const r = await runtime('PORTAL');
   expect(await r.hooks.beforeSettle(settle, r.ctx)).toBeUndefined();
   const row = (
     await f.owner.query(
@@ -157,7 +160,7 @@ test('normal completion is captured automatically without a model checkpoint or 
   expect(row.completed_at).toBeTruthy();
   expect(row.completion_result).toMatchObject({ memory_review_status: 'captured_evidence' });
 });
-test.each(['RETAIL', 'Payments'])(
+test.each(['PORTAL', 'ExamplePartner'])(
   'Pi rejects secret and declaration-dropping correction in %s, then preserves exact safe code',
   async (project) => {
     const r = await runtime(project),
@@ -178,8 +181,8 @@ test.each(['RETAIL', 'Payments'])(
   },
 );
 test('Pi scans non-checkpoint tools without changing their arguments and trims only its own stale context', async () => {
-  const r = await runtime('RETAIL'),
-    input = { operation: 'get_context', input: { project: 'RETAIL', query: 'interface' } };
+  const r = await runtime('PORTAL'),
+    input = { operation: 'get_context', input: { project: 'PORTAL', query: 'interface' } };
   expect(
     await r.hooks.toolCall({ toolName: 'mcp__relory__context_action', input }, r.ctx),
   ).toBeUndefined();

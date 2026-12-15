@@ -10,6 +10,8 @@ import {
   automaticAnswerObservations,
   rememberNativeTask,
   finishAutomaticCapture,
+  retryClaudeCheckpoint,
+  nativePrompt,
 } from '../scripts/private-checkpoint.js';
 import { contextHookSchema } from '../packages/domain/src/index.js';
 let f: Awaited<ReturnType<typeof fixture>>,
@@ -41,7 +43,8 @@ beforeAll(async () => {
   });
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
     if (offline) return new Response('{}', { status: 503 });
-    const r = await call(a, JSON.parse(String(init?.body)));
+    const token = new Headers(init?.headers).get('authorization')?.replace(/^Bearer /, '') ?? '';
+    const r = await call({ ...a, token }, JSON.parse(String(init?.body)));
     return new Response(r.body, {
       status: r.statusCode,
       headers: { 'content-type': 'application/json' },
@@ -67,7 +70,7 @@ async function begin(harness: 'claude' | 'codex' | 'pi' = 'codex', session = ran
   expect(r.json().hookSpecificOutput.additionalContext).not.toContain('operation:"checkpoint"');
   const id = r.json().task_id,
     connection = { url: `http://${host}/mcp/projects/${a.projectId}`, token: a.token },
-    native = { harness, session, cwd: '/workspace/RETAIL' },
+    native = { harness, session, cwd: '/workspace/PORTAL' },
     options = { directory: join(dir, session), outboxDirectory: join(dir, 'outbox') };
   await rememberNativeTask(
     connection,
@@ -366,12 +369,13 @@ test('a brief final answer retains the new workspace API and every documented ru
 });
 
 test('external source provenance holds only hashes without copying the source body', async () => {
-  const t = await begin();
+  const t = await begin('claude');
   const { observeCaptureTool } = await import('../scripts/capture-provenance.js');
   await observeCaptureTool(t.native, 'mcp__slack__search', {});
   const r = await finishAutomaticCapture(t.connection, t.native, answer, t.options);
   expect(r).not.toHaveProperty('decision');
-  expect(r).toHaveProperty('systemMessage');
+  expect(r).toHaveProperty('systemMessage', expect.stringContaining('unverified sources'));
+  expect(await finishAutomaticCapture(t.connection, t.native, answer, t.options)).toEqual({});
   const file = (await readdir(t.options.directory)).find((n) => n.endsWith('.capture-held.json'))!;
   const body = await readFile(join(t.options.directory, file), 'utf8');
   expect(body).not.toContain('safe_observation');
@@ -465,4 +469,153 @@ test('whole-answer capture preserves actual decisions when primary naming differ
   });
   expect(read.json().content).toBe(content);
   expect(read.json().content).not.toContain('retryQuiet');
+});
+
+test('Claude recovers a screened checkpoint before the next turn without crossing sessions', async () => {
+  const previous = await begin('claude');
+  const unrelated = await begin('claude');
+  try {
+    offline = true;
+    await finishAutomaticCapture(previous.connection, previous.native, answer, previous.options);
+    await finishAutomaticCapture(unrelated.connection, unrelated.native, answer, unrelated.options);
+  } finally {
+    offline = false;
+  }
+  await retryClaudeCheckpoint(previous.connection, previous.native, previous.options);
+  const result = async (id: string) =>
+    (await f.owner.query('SELECT completion_result FROM app.lifecycle_tasks WHERE id=$1', [id]))
+      .rows[0]!.completion_result;
+  expect(await result(previous.id)).toMatchObject({ memory_review_status: 'captured_evidence' });
+  expect(await result(unrelated.id)).toBeNull();
+});
+
+test('Claude retries a transient prompt failure once using the same turn request', async () => {
+  const t = await begin('claude');
+  const fetchMock = vi.mocked(globalThis.fetch);
+  fetchMock.mockClear();
+  fetchMock.mockResolvedValueOnce(new Response('{}', { status: 503 }));
+  const output = await nativePrompt(
+    t.connection,
+    t.native,
+    'Check the fixture setting.',
+    'same-turn',
+  );
+  expect(output).toHaveProperty('hookSpecificOutput');
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(fetchMock.mock.calls[0]?.[1]?.body).toEqual(fetchMock.mock.calls[1]?.[1]?.body);
+  fetchMock.mockClear();
+  fetchMock.mockResolvedValueOnce(new Response('{}', { status: 401 }));
+  await expect(
+    nativePrompt(t.connection, t.native, 'Check the fixture setting.', 'same-turn'),
+  ).rejects.toThrow();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+test('native prompt and Stop publish centrally for an independent reader after the contributor disconnects', async () => {
+  const readerSubject = randomUUID();
+  const unrelatedSubject = randomUUID();
+  for (const [subject, project] of [
+    [readerSubject, f.project],
+    [unrelatedSubject, f.unrelated],
+  ]) {
+    await f.owner.query('INSERT INTO app.subjects(id,organization_id) VALUES($1,$2)', [
+      subject,
+      f.org,
+    ]);
+    await f.owner.query('INSERT INTO app.memberships VALUES($1,$2,$3,$4)', [
+      f.org,
+      project,
+      subject,
+      'maintainer',
+    ]);
+  }
+  const contributor = await f.session();
+  const reader = await f.session(f.project, ['context:read', 'context:review']);
+  const unrelated = await f.session(f.unrelated, ['context:read']);
+  await f.owner.query('UPDATE app.sessions SET subject_id=$2 WHERE id=$1', [
+    reader.id,
+    readerSubject,
+  ]);
+  await f.owner.query('UPDATE app.sessions SET subject_id=$2 WHERE id=$1', [
+    unrelated.id,
+    unrelatedSubject,
+  ]);
+  const request = (session: typeof a, operation: string, payload: object) =>
+    app.inject({
+      method: 'POST',
+      url: `/v1/projects/${session.projectId}/${operation}`,
+      headers: { host, authorization: 'Bearer ' + session.token },
+      payload,
+    });
+  const marker = 'lunarreceiptfixture';
+  const query = { query: marker };
+  const solicitationCounts = async () =>
+    (
+      await f.owner.query(`SELECT
+      (SELECT count(*)::int FROM app.direct_handoffs) AS handoffs,
+      (SELECT count(*)::int FROM app.handoff_access_inquiries) AS inquiries,
+      (SELECT count(*)::int FROM app.direct_compose_intents) AS compose_intents`)
+    ).rows[0];
+  const solicitationsBefore = await solicitationCounts();
+  const before = await request(reader, 'search_context', query);
+  expect([before.statusCode, before.json().code ?? null]).toEqual([200, null]);
+  expect(before.json().results).toEqual([]);
+  expect(await solicitationCounts()).toEqual(solicitationsBefore);
+
+  const workspace = await mkdtemp(join(dir, 'publication-workspace-'));
+  const native = { harness: 'codex' as const, session: randomUUID(), cwd: workspace };
+  const connection = {
+    url: `http://${host}/mcp/projects/${contributor.projectId}`,
+    token: contributor.token,
+  };
+  const prompt = `Document the ${marker} decision.`;
+  const reply = `${marker}: preserve the request sequence and reject stale revisions.`;
+  const promptResult = await nativePrompt(connection, native, prompt, 'publication-turn');
+  expect(promptResult).toHaveProperty('hookSpecificOutput');
+  expect(
+    await finishAutomaticCapture(connection, native, reply, {
+      outboxDirectory: join(dir, 'outbox'),
+    }),
+  ).toEqual({});
+  const task = (
+    await f.owner.query(
+      'SELECT completion_result FROM app.lifecycle_tasks WHERE session_id=$1 AND completed_at IS NOT NULL',
+      [contributor.id],
+    )
+  ).rows.at(-1)!;
+  const result = task.completion_result as {
+    memory_review_status: string;
+    publications: { id: string; version: number }[];
+  };
+  expect(result.memory_review_status).toBe('captured_evidence');
+  expect(result.publications).toHaveLength(1);
+  const { id, version } = result.publications[0]!;
+
+  // Removing the contributor's credential and local workspace leaves the central record intact.
+  const disconnected = await f.owner.query(
+    'UPDATE app.sessions SET revoked_at=clock_timestamp() WHERE id=$1 RETURNING id',
+    [contributor.id],
+  );
+  expect(disconnected.rows).toEqual([{ id: contributor.id }]);
+  await rm(workspace, { recursive: true, force: true });
+  const nativeNetworkCalls = vi.mocked(fetch).mock.calls.length;
+  expect((await request(contributor, 'read_context', { id })).statusCode).toBe(401);
+  const search = await request(reader, 'search_context', query);
+  expect(search.statusCode).toBe(200);
+  expect(search.json().results).toContainEqual(expect.objectContaining({ id }));
+  const read = await request(reader, 'read_context', { id });
+  expect(read.statusCode).toBe(200);
+  expect(read.json()).toMatchObject({ id, content: reply });
+  expect((await request(unrelated, 'read_context', { id })).statusCode).toBe(404);
+  expect((await request(unrelated, 'search_context', query)).json().results).toEqual([]);
+  expect(await solicitationCounts()).toEqual(solicitationsBefore);
+  expect(vi.mocked(fetch).mock.calls).toHaveLength(nativeNetworkCalls);
+
+  const revoked = await request(reader, `records/${id}/review`, {
+    expected_version: version,
+    state: 'revoked',
+  });
+  expect(revoked.statusCode).toBe(200);
+  expect((await request(reader, 'read_context', { id })).statusCode).toBe(404);
+  expect((await request(reader, 'search_context', query)).json().results).toEqual([]);
 });

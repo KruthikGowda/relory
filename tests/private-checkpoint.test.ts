@@ -64,7 +64,7 @@ test('private schema has typed bounded facts and no answer/transcript/ACL fields
 });
 test('native binding, safe durability before transport and immutable selection; corrections retain code', async () => {
   const connection = { url: `http://${host}/mcp/projects/${a.projectId}`, token: a.token },
-    native = { harness: 'codex' as const, session, cwd: '/workspace/RETAIL' };
+    native = { harness: 'codex' as const, session, cwd: '/workspace/PORTAL' };
   const task = randomUUID(),
     review = canonicalHash({ task }).slice(0, 12),
     options = { directory: join(dir, 'private'), outboxDirectory: join(dir, 'outbox') };
@@ -187,7 +187,7 @@ test('server requires exact selected digest, rejects downgrade/direct completion
 
 test('late receipt cleanup preserves a newer native review and its selected facts', async () => {
   const connection = { url: `http://${host}/mcp/projects/${a.projectId}`, token: a.token },
-    native = { harness: 'codex' as const, session, cwd: '/workspace/RETAIL' };
+    native = { harness: 'codex' as const, session, cwd: '/workspace/PORTAL' };
   const options = { directory: join(dir, 'race'), outboxDirectory: join(dir, 'race-outbox') };
   const begin = await call(a, {
       event: 'prompt',
@@ -239,7 +239,7 @@ test('late receipt cleanup preserves a newer native review and its selected fact
 
 test('requested API names cannot vanish from an initial private selection or an empty review', async () => {
   const connection = { url: `http://${host}/mcp/projects/${a.projectId}`, token: a.token },
-    native = { harness: 'codex' as const, session: randomUUID(), cwd: '/workspace/RETAIL' },
+    native = { harness: 'codex' as const, session: randomUUID(), cwd: '/workspace/PORTAL' },
     task = randomUUID(),
     review = canonicalHash({ task }).slice(0, 12),
     options = { directory: join(dir, 'names'), outboxDirectory: join(dir, 'names-outbox') };

@@ -1,3 +1,4 @@
+import { directComposeHtml, directComposeScript } from './direct-compose-page.js';
 import type { ContextService } from '../packages/application/src/index.js';
 import { AppError } from '../packages/domain/src/index.js';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -142,15 +143,23 @@ export async function buildAdminDashboard(options: {
     routes.get('/admin/access-requests', async (_request, reply) => {
       if (!enrollmentEnabled || !publicOrigin)
         return reply.code(503).send({ code: 'CONTROL_UNAVAILABLE' });
-      return {
-        requests: await options.control!.service.listAccessRequests(),
-        setup_command: await setupCommand(publicOrigin),
-      };
+      const [requests, teams, setup_command] = await Promise.all([
+        options.control!.service.listAccessRequests(),
+        options.control!.service.listOnboardingTeams(),
+        setupCommand(publicOrigin),
+      ]);
+      return { requests, teams, setup_command };
     });
     routes.post('/admin/access-requests', async (request, reply) => {
       if (!enrollmentEnabled) return reply.code(503).send({ code: 'CONTROL_UNAVAILABLE' });
       return options.control!.service.decideAccess(request.body);
     });
+    routes.post('/admin/direct-compose/info', (request) =>
+      options.control!.service.directComposeInfo(request.body),
+    );
+    routes.post('/admin/direct-compose/send', { bodyLimit: 20000 }, (request) =>
+      options.control!.service.sendDirectCompose(request.body),
+    );
     routes.get('/admin/handoff-drafts', async () => ({
       drafts: await options.control!.service.listDirectHandoffDrafts(),
     }));
@@ -191,6 +200,12 @@ export async function buildAdminDashboard(options: {
       },
     );
   }
+  app.get('/admin/direct-compose', async (_request, reply) =>
+    reply.type('text/html; charset=utf-8').send(directComposeHtml),
+  );
+  app.get('/admin/direct-compose.js', async (_request, reply) =>
+    reply.type('text/javascript; charset=utf-8').send(directComposeScript),
+  );
   app.get('/setup', async (req, reply) => {
     if (!enrollmentEnabled || !publicOrigin || requestOrigin(req.headers.host) !== publicOrigin)
       return reply.code(404).send({ code: 'NOT_FOUND' });
@@ -211,8 +226,8 @@ export async function buildAdminDashboard(options: {
         typeof error === 'object' &&
           error !== null &&
           'statusCode' in error &&
-          error.statusCode === 429
-          ? 429
+          [413, 429].includes(Number(error.statusCode))
+          ? Number(error.statusCode)
           : error instanceof AppError
             ? error.status
             : error instanceof z.ZodError

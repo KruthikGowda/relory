@@ -3,10 +3,17 @@ import { randomUUID } from 'node:crypto';
 import { AppError, uuid } from '../../domain/src/index.js';
 import { assertSafe, newToken, tokenDigest } from '../../security/src/index.js';
 import type { Database } from '../../storage/src/index.js';
+export const displayNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .regex(/^[\p{L}\p{M} .’'-]+$/u);
 export const credentialIssueSchema = z
   .strictObject({
     name: z.string().trim().min(1).max(80),
     subject_id: uuid.optional(),
+    display_name: displayNameSchema.optional(),
     username: z
       .string()
       .regex(/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,119}$/)
@@ -17,7 +24,7 @@ export const credentialIssueSchema = z
   })
   .refine((v) =>
     v.subject_id
-      ? !v.username && !v.project_ids
+      ? !v.username && !v.project_ids && !v.display_name
       : Boolean(v.username) &&
         (!v.project_ids || new Set(v.project_ids).size === v.project_ids.length),
   );
@@ -51,16 +58,20 @@ export class CredentialControl {
     let row;
     try {
       row = (
-        await this.db.query('SELECT * FROM app.control_issue_credential($1,$2,$3,$4,$5,$6,$7,$8)', [
-          id,
-          input.subject_id ?? null,
-          input.username ?? null,
-          input.name,
-          tokenDigest(token),
-          input.role,
-          input.days,
-          input.project_ids ?? null,
-        ])
+        await this.db.query(
+          'SELECT * FROM app.control_issue_named_credential($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+          [
+            id,
+            input.subject_id ?? null,
+            input.username ?? null,
+            input.name,
+            tokenDigest(token),
+            input.role,
+            input.days,
+            input.project_ids ?? null,
+            input.display_name ?? null,
+          ],
+        )
       ).rows[0];
     } catch (error) {
       const code = (error as { code?: unknown }).code;

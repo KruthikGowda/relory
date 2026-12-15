@@ -310,3 +310,85 @@ test('readiness fails closed when the required exploration schema marker is miss
     await t.close();
   }
 });
+
+test('optional role ceilings and expiring exceptions constrain explicit exploration without granting membership', async () => {
+  const t = await setup();
+  try {
+    const record = await t.publish();
+    const { org, project, consumer, unrelated, subject } = t.f;
+    const read = () =>
+      t.call(t.explorer, 'read_context', {
+        id: record.id,
+        discovery_scope: 'authorized_projects',
+      });
+    const explore = () => t.call(t.explorer, 'explore_context', { project_id: unrelated });
+    expect((await read()).statusCode).toBe(200);
+    await t.f.owner.query('INSERT INTO app.project_exploration_limits VALUES($1,$2,0,1,2)', [
+      org,
+      project,
+    ]);
+    await t.f.owner.query('INSERT INTO app.dependencies VALUES($1,$2,$3),($1,$3,$4)', [
+      org,
+      project,
+      consumer,
+      unrelated,
+    ]);
+    expect((await read()).statusCode).toBe(200);
+
+    await t.f.owner.query(
+      "UPDATE app.memberships SET role='contributor' WHERE project_id=$1 AND subject_id=$2",
+      [project, subject],
+    );
+    expect((await read()).statusCode).toBe(404);
+    expect((await explore()).json().results).toEqual([]);
+    await expect(
+      t.f.db.query('SELECT * FROM app.project_exploration_exceptions'),
+    ).rejects.toThrow();
+
+    await t.f.owner.query(
+      `INSERT INTO app.project_exploration_exceptions
+       VALUES($1,$2,$3,$4,'contributor',3,clock_timestamp()+interval '15 minutes')`,
+      [org, project, unrelated, subject],
+    );
+    expect((await read()).statusCode).toBe(200);
+    expect((await explore()).json().results).toContainEqual(
+      expect.objectContaining({ id: record.id }),
+    );
+    expect(
+      (
+        await t.call(t.regular, 'read_context', {
+          id: record.id,
+          discovery_scope: 'authorized_projects',
+        })
+      ).statusCode,
+    ).toBe(403);
+
+    await t.f.owner.query(
+      "UPDATE app.memberships SET role='reader' WHERE project_id=$1 AND subject_id=$2",
+      [project, subject],
+    );
+    expect((await read()).statusCode).toBe(404);
+    await t.f.owner.query(
+      "UPDATE app.memberships SET role='contributor' WHERE project_id=$1 AND subject_id=$2",
+      [project, subject],
+    );
+
+    await t.f.owner.query('DELETE FROM app.memberships WHERE project_id=$1 AND subject_id=$2', [
+      consumer,
+      subject,
+    ]);
+    expect((await explore()).json().results).toEqual([]);
+    await t.f.owner.query("INSERT INTO app.memberships VALUES($1,$2,$3,'reader')", [
+      org,
+      consumer,
+      subject,
+    ]);
+    await t.f.owner.query(
+      "UPDATE app.project_exploration_exceptions SET expires_at=clock_timestamp()-interval '1 second'",
+    );
+    expect((await read()).statusCode).toBe(404);
+    expect((await explore()).json().results).toEqual([]);
+  } finally {
+    await t.close();
+  }
+});

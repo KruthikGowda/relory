@@ -2,6 +2,7 @@
   "relory": {
     "type": "http",
     "url": "${user_config.mcp_url}",
+    "headersHelper": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/runtime.mjs\" claude-headers",
     "headers": {
       "Authorization": "Bearer ${user_config.api_token}",
       "X-Relory-Harness": "claude",

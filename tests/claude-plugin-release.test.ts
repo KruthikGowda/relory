@@ -18,7 +18,7 @@ test('code-only native release has an exact archive allowlist, approved endpoint
     const catalog = JSON.parse(await readFile(result.catalog, 'utf8'));
     expect(catalog.plugins[0].source.source).toBe('archive');
     expect(catalog.plugins[0].source.url).toBe(
-      'https://pilot.example.test/plugins/relory-0.1.18.zip',
+      'https://pilot.example.test/plugins/relory-' + result.version + '.zip',
     );
     expect(catalog.plugins[0].source.sha256).toBe(
       createHash('sha256')
@@ -32,6 +32,7 @@ test('code-only native release has an exact archive allowlist, approved endpoint
     ]);
     const content = JSON.parse(inspection.stdout);
     expect(content.files).toEqual([...pluginReleaseFiles].sort());
+    expect(content.manifest.version).toBe(catalog.plugins[0].version);
     expect(content.approved).toEqual(['https://pilot.example.test/mcp']);
     expect(content.manifest.userConfig.api_token.sensitive).toBe(true);
     expect(content.manifest.userConfig.api_token).not.toHaveProperty('default');

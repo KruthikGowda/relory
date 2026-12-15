@@ -3,13 +3,13 @@ export const projectName = (data: Snapshot, id: string) =>
   data.projects.find((p) => p.id === id)?.name || 'Unnamed project';
 export const userName = (data: Snapshot, id: string) => {
   const profile = data.users?.find((u) => u.id === id);
-  if (profile?.username) return profile.username;
   if (profile?.display_name) return profile.display_name;
+  if (profile?.username) return profile.username;
   const role =
     data.memberships?.find((m) => m.subject_id === id && m.role === 'maintainer')?.role ??
     data.memberships?.find((m) => m.subject_id === id)?.role;
   const index = (data.users ?? []).findIndex((u) => u.id === id);
-  return `${role === 'maintainer' ? 'Pilot maintainer' : role === 'contributor' ? 'Pilot contributor' : role === 'reader' ? 'Pilot reader' : 'Unmapped teammate'}${index >= 0 ? ` ${index + 1}` : ''}`;
+  return `${role === 'maintainer' ? 'Maintainer' : role === 'contributor' ? 'Contributor' : role === 'reader' ? 'Reader' : 'Unmapped teammate'}${index >= 0 ? ` ${index + 1}` : ''}`;
 };
 export const clientName = (client: string | null) =>
   client === 'claude'
@@ -33,3 +33,12 @@ export const credentialState = (session: Snapshot['sessions'][number], now = Dat
       : 'Valid';
 export const timeLabel = (value: string | null | undefined) =>
   value ? new Date(value).toLocaleString() : 'Not observed';
+
+const byteFormat = new Intl.NumberFormat('en', {
+  style: 'unit',
+  unit: 'byte',
+  unitDisplay: 'narrow',
+  notation: 'compact',
+  maximumFractionDigits: 1,
+});
+export const formatBytes = (value: number | string) => byteFormat.format(Number(value));

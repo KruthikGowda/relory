@@ -1,0 +1,9 @@
+# Release evidence linkage
+
+The connector package provides a deterministic resolver for Jira issue and GitLab release evidence. It accepts a project-scoped request and a trusted `ReleaseEvidenceReader`. The reader is a server-side integration seam. No Jira or GitLab release reader is configured by this module, and it makes no network requests.
+
+A reader must authenticate its provider, enforce live source access for the Relory project on every read, and return null when evidence is unavailable. The project identifier supplied to the reader is not itself authorization. The caller must bind it to the authenticated project. Reader results are validated for exact scope and identity before use. A reader must derive the issue-to-commit link from provider development metadata and the release-to-commit link from the release target or verified Git ancestry. Text, branch names, and agent assertions cannot establish either link.
+
+Jira identity consists of the site and issue ID. GitLab identity consists of the instance and project ID, with full commit hashes. Release tags can move, so the release reference also pins its target commit. Merge request evidence is reported only when the provider reports a merged request with the linked commit as its merge commit. Deployment evidence is reported only for a successful deployment of the exact release target in the identified environment. A successful historical deployment does not establish the currently running version. Missing or mismatched optional evidence remains unknown.
+
+`issueMentionHints` produces bounded discovery hints from text. Its results are never accepted as verified links. The synthetic tests cover mismatched scopes, identities, ancestry, deployment status and provider errors. No source content is stored or published by this utility.

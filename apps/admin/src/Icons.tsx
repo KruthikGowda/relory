@@ -30,12 +30,19 @@ import {
   ChevronRight,
   KeyRound,
   Bot,
+  ChevronDown,
+  CircleUserRound,
+  Copy,
+  Pause,
+  Play,
+  Ban,
+  MessagesSquare,
 } from 'lucide-react';
 
 const icons = {
   overview: Network,
   activity: Workflow,
-  agent: Network,
+  agent: Bot,
   project: FolderKanban,
   memory: BrainCircuit,
   upload: Upload,
@@ -65,6 +72,13 @@ const icons = {
   chevron: ChevronRight,
   key: KeyRound,
   bot: Bot,
+  chevronDown: ChevronDown,
+  person: CircleUserRound,
+  copy: Copy,
+  pause: Pause,
+  play: Play,
+  revoke: Ban,
+  messages: MessagesSquare,
 };
 
 export type IconName = keyof typeof icons;
@@ -75,11 +89,11 @@ export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   );
 }
 
-export function Brand({ compact = false }: { compact?: boolean }) {
+export function Brand() {
   return (
-    <div className="brand" aria-label={compact ? 'Relory' : 'Relory Console'}>
+    <div className="brand" aria-label="Relory Console">
       <img src="/relory-mark.svg?v=connected" alt="" width="40" height="40" />
-      <span className="wordmark">relory{!compact && <small>CONSOLE</small>}</span>
+      <span className="wordmark">relory</span>
     </div>
   );
 }

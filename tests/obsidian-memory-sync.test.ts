@@ -1,0 +1,278 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, test } from 'vitest';
+import {
+  parseSyncReply,
+  projectCache,
+  renderReloryRecord,
+} from '../scripts/obsidian-memory-sync.js';
+
+const now = Date.parse('2026-12-01T00:00:00Z');
+const project = { id: randomUUID(), name: 'Test project' };
+const candidate = { id: randomUUID(), project_id: project.id, version: 1 };
+const body = {
+  id: candidate.id,
+  provider_project_id: project.id,
+  version: 1,
+  provenance: 'agent_proposal',
+  state: 'accepted',
+  kind: 'observation',
+  title: 'A project decision',
+  content: 'Initial project decision',
+  evidence_status: 'unverified',
+  expires_at: new Date(now + 86_400_000).toISOString(),
+};
+const relative = join(project.id, candidate.id + '.md');
+
+async function fixture() {
+  const temp = await mkdtemp(join(tmpdir(), 'relory-obsidian-'));
+  const vault = join(temp, 'vault');
+  await mkdir(vault, { mode: 0o700 });
+  return {
+    vault,
+    state: join(temp, 'state.json'),
+    imported: join(vault, 'relory', relative),
+    edit: join(vault, 'relory-edits', relative),
+    done: () => rm(temp, { recursive: true, force: true }),
+  };
+}
+
+test('authenticated replacements, withdrawal, and transient outages preserve local edits', async () => {
+  const f = await fixture();
+  try {
+    expect(
+      (await projectCache(f.vault, f.state, [project], [candidate], async () => body, now))
+        .imported,
+    ).toBe(1);
+    await writeFile(f.edit, 'Local correction', { mode: 0o600 });
+    const next = { ...candidate, version: 2 };
+    await projectCache(
+      f.vault,
+      f.state,
+      [project],
+      [next],
+      async () => ({ ...body, version: 2, content: 'Revised decision' }),
+      now + 1,
+    );
+    expect(await readFile(f.imported, 'utf8')).toContain('Revised decision');
+    await projectCache(f.vault, f.state, undefined, undefined, async () => undefined, now + 60_000);
+    expect(await readFile(f.imported, 'utf8')).toContain('Revised decision');
+    await projectCache(f.vault, f.state, [], undefined, async () => undefined, now + 120_000);
+    await expect(readFile(f.imported, 'utf8')).rejects.toHaveProperty('code', 'ENOENT');
+    expect(await readFile(f.edit, 'utf8')).toBe('Local correction');
+  } finally {
+    await f.done();
+  }
+});
+
+test('wrong project, withheld content, source records, and expired records cannot populate the cache', async () => {
+  const f = await fixture();
+  try {
+    for (const dangerous of [
+      undefined,
+      { ...body, provider_project_id: randomUUID() },
+      { ...body, provenance: 'gitlab_source' },
+      { ...body, expires_at: new Date(now).toISOString() },
+    ]) {
+      expect(renderReloryRecord(candidate, project, dangerous, now)).toBeUndefined();
+    }
+    await projectCache(f.vault, f.state, [project], [candidate], async () => body, now);
+    await projectCache(
+      f.vault,
+      f.state,
+      undefined,
+      undefined,
+      async () => undefined,
+      now + 3_600_000,
+    );
+    await expect(readFile(f.imported, 'utf8')).rejects.toHaveProperty('code', 'ENOENT');
+  } finally {
+    await f.done();
+  }
+});
+
+test('literal remote Markdown cannot break out into Obsidian embeds', () => {
+  const attack = '`````\n![[private.md]]\n<img src="https://example.com/track">';
+  const note = renderReloryRecord(
+    candidate,
+    project,
+    { ...body, title: ']] ![[private.md]]', content: attack },
+    now,
+  );
+  expect(note?.title).toBe('private.md');
+  expect(note?.markdown).toContain('\n``````\n' + attack + '\n``````\n');
+});
+
+test('a symlinked cache directory is rejected', async () => {
+  const f = await fixture();
+  try {
+    await symlink(tmpdir(), join(f.vault, 'relory'));
+    await expect(
+      projectCache(f.vault, f.state, [project], [candidate], async () => body, now),
+    ).rejects.toThrow();
+  } finally {
+    await f.done();
+  }
+});
+
+test('known records revalidate without inventory and preserve personal edits on withdrawal', async () => {
+  const f = await fixture();
+  try {
+    await projectCache(f.vault, f.state, [project], [candidate], async () => body, now);
+    await writeFile(f.edit, 'Local correction', { mode: 0o600 });
+    const recheck = now + 30 * 60_000;
+    const revised = await projectCache(
+      f.vault,
+      f.state,
+      [project],
+      undefined,
+      async (requested) => {
+        expect(requested.id).toBe(candidate.id);
+        return { ...body, version: 2, content: 'Updated decision' };
+      },
+      recheck,
+    );
+    expect(revised).toMatchObject({ imported: 1, remaining: 0, interrupted: false });
+    expect(await readFile(f.imported, 'utf8')).toContain('Updated decision');
+    const withdrawn = await projectCache(
+      f.vault,
+      f.state,
+      [project],
+      undefined,
+      async () => undefined,
+      recheck + 30 * 60_000,
+    );
+    expect(withdrawn.imported).toBe(0);
+    await expect(readFile(f.imported, 'utf8')).rejects.toHaveProperty('code', 'ENOENT');
+    expect(await readFile(f.edit, 'utf8')).toBe('Local correction');
+  } finally {
+    await f.done();
+  }
+});
+
+test('failed revalidation retains only bounded cache and never accepts mismatched identities', async () => {
+  const f = await fixture();
+  try {
+    await projectCache(f.vault, f.state, [project], [candidate], async () => body, now);
+    const recheck = now + 30 * 60_000;
+    const failed = await projectCache(
+      f.vault,
+      f.state,
+      [project],
+      undefined,
+      async () => {
+        throw Error('unavailable');
+      },
+      recheck,
+    );
+    expect(failed.interrupted).toBe(true);
+    expect(await readFile(f.imported, 'utf8')).toContain(body.content);
+    await projectCache(
+      f.vault,
+      f.state,
+      [project],
+      undefined,
+      async () => ({ ...body, id: randomUUID(), version: 2 }),
+      recheck + 1,
+    );
+    await expect(readFile(f.imported, 'utf8')).rejects.toHaveProperty('code', 'ENOENT');
+  } finally {
+    await f.done();
+  }
+});
+
+test('MCP read denials evict while service failures remain transient', () => {
+  const reply = (code: string) => ({
+    isError: true,
+    content: [{ type: 'text', text: JSON.stringify({ schema_version: 1, status: 'error', code }) }],
+  });
+  for (const code of ['NOT_FOUND', 'FORBIDDEN', 'CONTEXT_WITHHELD']) {
+    expect(parseSyncReply('read_context', reply(code))).toBeUndefined();
+    expect(() => parseSyncReply('list_projects', reply(code))).toThrow();
+  }
+  expect(() => parseSyncReply('read_context', reply('SERVICE_UNAVAILABLE'))).toThrow();
+  expect(() =>
+    parseSyncReply('read_context', {
+      ...reply('NOT_FOUND'),
+      isError: false,
+    }),
+  ).toThrow();
+});
+
+test('restricted and source-backed replacements are never rendered', () => {
+  expect(
+    renderReloryRecord(candidate, project, { ...body, restricted: true }, now),
+  ).toBeUndefined();
+  expect(
+    renderReloryRecord(
+      candidate,
+      project,
+      {
+        ...body,
+        provenance: 'gitlab_source',
+        evidence_status: 'source',
+      },
+      now,
+    ),
+  ).toBeUndefined();
+});
+
+test('inventory pages bind project, order, continuation and snapshot', async () => {
+  const { discoverInventory } = await import('../scripts/obsidian-memory-sync.js');
+  const organizationId = randomUUID();
+  const ids = [randomUUID(), randomUUID()].sort();
+  const snapshot = { revision: '42', epoch: 'a'.repeat(32), at: '2026-12-01T00:00:00.000Z' };
+  const first = {
+    organization_id: organizationId,
+    project_id: project.id,
+    records: [{ id: ids[0], project_id: project.id, version: 1 }],
+    snapshot,
+    has_more: true,
+    next_after: ids[0],
+  };
+  const second = {
+    organization_id: organizationId,
+    project_id: project.id,
+    records: [{ id: ids[1], project_id: project.id, version: 2 }],
+    snapshot,
+    has_more: false,
+  };
+  const calls: Record<string, unknown>[] = [];
+  const result = await discoverInventory(
+    [project],
+    async (args) => {
+      calls.push(args);
+      return calls.length === 1 ? first : second;
+    },
+    organizationId,
+  );
+  expect(result.records).toHaveLength(2);
+  expect(result.snapshots.get(project.id)).toEqual(snapshot);
+  expect(calls[1]).toEqual({ project: project.id, after: ids[0], snapshot });
+  for (const bad of [
+    { ...second, organization_id: randomUUID() },
+    { ...second, project_id: randomUUID() },
+    { ...second, snapshot: { ...snapshot, revision: '43' } },
+    { ...second, records: first.records },
+    { ...second, records: [{ id: ids[1], project_id: randomUUID(), version: 1 }] },
+    { ...second, has_more: true, next_after: ids[0] },
+  ]) {
+    let count = 0;
+    await expect(
+      discoverInventory([project], async () => (++count === 1 ? first : bad), organizationId),
+    ).rejects.toThrow();
+  }
+  let count = 0;
+  await expect(
+    discoverInventory(
+      [project],
+      async () => {
+        if (++count === 1) return first;
+        throw Error('unavailable');
+      },
+      organizationId,
+    ),
+  ).rejects.toThrow();
+});

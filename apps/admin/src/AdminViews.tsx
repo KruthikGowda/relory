@@ -1,22 +1,13 @@
 import { TokenTree } from './TokenTree';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Snapshot } from './types';
 import { Icon } from './Icons';
 import { projectName, userName, clientName, credentialState, timeLabel } from './labels';
+import { workspaceHref } from './workspace-route';
 import HandoffDrafts from './HandoffDrafts';
-const Insights = lazy(() => import('./Insights'));
+import { ProjectSharing } from './ProjectSharing';
 
-export function ProjectsView({
-  data,
-  project,
-  onExplore,
-  onActivity,
-}: {
-  data: Snapshot;
-  project: string;
-  onExplore: (id: string) => void;
-  onActivity: (id: string) => void;
-}) {
+export function ProjectsView({ data, project }: { data: Snapshot; project: string }) {
   const [search, setSearch] = useState('');
   const projects = data.projects.filter(
     (p) =>
@@ -25,6 +16,7 @@ export function ProjectsView({
   );
   return (
     <section className="directory">
+      <ProjectSharing data={data} project={project} />
       <div className="directory-toolbar">
         <span>{projects.length} projects in view</span>
         <label className="directory-search">
@@ -38,23 +30,22 @@ export function ProjectsView({
         </label>
       </div>
       <div className="project-cards">
-        {projects.map((p, i) => {
-          const records = data.records.filter((r) => r.project_id === p.id);
+        {projects.map((p) => {
+          const memories = data.memory_totals?.find((entry) => entry.project_id === p.id);
           const sessions = data.sessions.filter((s) => s.project_id === p.id);
           const members = data.memberships?.filter((m) => m.project_id === p.id) ?? [];
           return (
             <article className="project-card" key={p.id}>
               <div className="project-card-top">
-                <span className={`project-initial tone-${i % 4}`}>
-                  <Icon name="project" size={23} />
+                <span className="project-initial">
+                  <Icon name="project" size={20} />
                 </span>
-                <span className="tag">Project</span>
+                <h3>{projectName(data, p.id)}</h3>
               </div>
-              <h3>{projectName(data, p.id)}</h3>
               <div className="project-card-stats">
                 <div>
-                  <b>{records.length}</b>
-                  <span>loaded memories</span>
+                  <b>{data.memory_totals ? (memories?.active ?? 0) : '—'}</b>
+                  <span>active records</span>
                 </div>
                 <div>
                   <b>{members.length}</b>
@@ -86,16 +77,23 @@ export function ProjectsView({
                 </span>
               </div>
               <div className="project-actions">
-                <button onClick={() => onExplore(p.id)}>
-                  Explore context
-                  <Icon name="arrow" size={14} />
-                </button>
-                <button
-                  onClick={() => onActivity(p.id)}
+                <a className="link-button" href={workspaceHref('memory', p.id)}>
+                  Browse context <Icon name="arrow" size={16} />
+                </a>
+                <a
+                  className="link-button secondary"
+                  href={workspaceHref('atlas', p.id)}
+                  aria-label={`Atlas for ${projectName(data, p.id)}`}
+                >
+                  <Icon name="orbit" size={16} />
+                </a>
+                <a
+                  className="link-button secondary"
+                  href={workspaceHref('activity', p.id)}
                   aria-label={`Activity for ${projectName(data, p.id)}`}
                 >
                   <Icon name="activity" size={16} />
-                </button>
+                </a>
               </div>
             </article>
           );
@@ -110,7 +108,7 @@ export function ProjectsView({
 
 export function PeopleView({ data, project }: { data: Snapshot; project: string }) {
   const [search, setSearch] = useState('');
-  const [validOnly, setValidOnly] = useState(false);
+  const [validOnly, setValidOnly] = useState(true);
   const [pending, setPending] = useState(0);
   useEffect(() => {
     const refresh = async () => {
@@ -140,6 +138,7 @@ export function PeopleView({ data, project }: { data: Snapshot; project: string 
     return [
       userName(data, u.id),
       u.display_name,
+      u.username,
       ...projects.map((m) => projectName(data, m.project_id)),
       ...legacy.filter((s) => s.subject_id === u.id).map((s) => clientName(s.client_family)),
       ...credentials
@@ -151,7 +150,11 @@ export function PeopleView({ data, project }: { data: Snapshot; project: string 
       .includes(term);
   });
   const visiblePeople = new Set(users.map((u) => u.id));
-  const namedCount = credentials.filter((c) => visiblePeople.has(c.subject_id)).length;
+  const active = (c: (typeof credentials)[number]) =>
+    !c.revoked_at &&
+    Date.parse(c.expires_at) > Date.now() &&
+    !data.users?.find((u) => u.id === c.subject_id)?.disabled;
+  const namedCount = credentials.filter((c) => visiblePeople.has(c.subject_id) && active(c)).length;
   const sessions = legacy.filter(
     (s) =>
       (!validOnly || credentialState(s) === 'Valid') &&
@@ -164,7 +167,8 @@ export function PeopleView({ data, project }: { data: Snapshot; project: string 
     <>
       <div className="directory-toolbar">
         <span>
-          {users.length} people · {namedCount} named tokens
+          {users.length} {users.length === 1 ? 'person' : 'people'} · {namedCount} active{' '}
+          {namedCount === 1 ? 'token' : 'tokens'}
         </span>
         <label className="directory-search">
           <Icon name="search" size={16} />
@@ -175,7 +179,7 @@ export function PeopleView({ data, project }: { data: Snapshot; project: string 
             onChange={(e) => setSearch(e.target.value)}
           />
         </label>
-        <a className="onboarding-link" href="#credentials">
+        <a className="onboarding-link" href={workspaceHref('credentials', project)}>
           {pending
             ? `${pending} pending access ${pending === 1 ? 'request' : 'requests'}`
             : 'Onboard a teammate'}{' '}
@@ -188,78 +192,88 @@ export function PeopleView({ data, project }: { data: Snapshot; project: string 
           const name = userName(data, u.id);
           const access = memberships.filter((m) => m.subject_id === u.id);
           const named = credentials.filter((c) => c.subject_id === u.id);
+          const current = named.filter(active);
+          const history = named.filter((c) => !active(c));
+          const legacyForPerson = legacy.filter((s) => s.subject_id === u.id);
+          const clients = [
+            ...new Set(
+              [
+                ...current.flatMap((c) => c.connections.map((h) => h.client_family)),
+                ...legacyForPerson
+                  .filter((s) => credentialState(s) === 'Valid')
+                  .map((s) => s.client_family),
+              ].filter((family) => Boolean(family) && family !== 'unknown'),
+            ),
+          ];
           return (
             <article className="person-card" key={u.id}>
               <span className="person-avatar">
-                {u.display_name
-                  ? name
-                      .split(' ')
-                      .map((n) => n[0])
-                      .slice(0, 2)
-                      .join('')
-                  : '?'}
+                <Icon name="person" size={22} />
               </span>
               <div>
                 <h3>{name}</h3>
-                <p>
-                  {u.identity_provider === 'gitlab'
-                    ? `GitLab · ${u.provider_host ?? 'mapped account'}`
-                    : u.username
-                      ? 'Local pilot identifier'
-                      : 'Identifier not supplied'}
-                </p>
-                <small>
-                  {u.disabled
-                    ? 'Disabled subject'
-                    : u.display_name
-                      ? 'Operator-managed identity'
-                      : 'Role-based label · name not supplied'}
-                </small>
+                {u.username && u.username !== name && <small>@{u.username}</small>}
+                {u.disabled && <span className="status-pill warning">Disabled</span>}
+                {u.identity_provider === 'gitlab' && (
+                  <small>GitLab{u.provider_host ? ` · ${u.provider_host}` : ''}</small>
+                )}
                 <p>
                   {u.observed_projects ?? 0} projects observed · {u.published_records ?? 0} context
                   records authored
                 </p>
                 {Boolean(u.mapped_gitlab_ids?.length) && (
-                  <small>
-                    Source-verified GitLab IDs: {u.mapped_gitlab_ids!.join(', ')} · mappings do not
-                    authenticate the bearer
-                  </small>
+                  <small>Source-verified GitLab IDs: {u.mapped_gitlab_ids!.join(', ')}</small>
                 )}
                 {u.last_activity_at && (
                   <small>Last activity {new Date(u.last_activity_at).toLocaleString()}</small>
                 )}
               </div>
               <span className="count-chip">
-                {named.length} named · {legacy.filter((s) => s.subject_id === u.id).length} legacy
+                {current.length} active {current.length === 1 ? 'token' : 'tokens'}
               </span>
               <div className="person-token-tree">
+                <h4>Clients with observed activity</h4>
+                <p>
+                  {clients.length
+                    ? clients.map(clientName).join(' · ')
+                    : 'No client activity on current credentials.'}
+                </p>
                 <h4>Project access</h4>
                 {access.length ? (
                   <ul className="person-access">
                     {access.map((m) => (
                       <li key={m.project_id}>
-                        {projectName(data, m.project_id)} <span>· {m.role}</span>
+                        {projectName(data, m.project_id)}{' '}
+                        <span className="role-label">{m.role}</span>
                       </li>
                     ))}
                   </ul>
                 ) : (
                   <p>No project memberships in this snapshot.</p>
                 )}
-                {named.map((c) => (
+                {current.map((c) => (
                   <TokenTree key={c.id} credential={c} data={data} />
                 ))}
+                {history.length > 0 && (
+                  <details className="credential-history">
+                    <summary>
+                      {history.length} expired or revoked{' '}
+                      {history.length === 1 ? 'token' : 'tokens'}
+                    </summary>
+                    {history.map((c) => (
+                      <TokenTree key={c.id} credential={c} data={data} />
+                    ))}
+                  </details>
+                )}
               </div>
             </article>
           );
         })}
       </div>
       {!users.length && <p className="empty">No people match this search and project filter.</p>}
-      <section className="table-panel">
+      <details className="table-panel">
+        <summary>Legacy project credentials and activity ({legacy.length})</summary>
         <div className="table-title">
-          <h2>
-            <Icon name="agent" size={17} />
-            Legacy project credentials & activity
-          </h2>
           <label className="checkbox-filter">
             <input
               type="checkbox"
@@ -292,7 +306,9 @@ export function PeopleView({ data, project }: { data: Snapshot; project: string 
                     <b>{userName(data, s.subject_id)}</b>
                     <small>{clientName(s.client_family)}</small>
                     <details className="references">
-                      <summary>Connection details</summary>
+                      <summary>
+                        <Icon name="chevron" size={14} /> Connection details
+                      </summary>
                       <dl>
                         <dt>Authentication</dt>
                         <dd>{s.oidc ? 'OIDC' : 'Operator-issued bearer'}</dd>
@@ -325,10 +341,9 @@ export function PeopleView({ data, project }: { data: Snapshot; project: string 
           </table>
         </div>
         {!sessions.length && <div className="empty">No matching sessions in this snapshot.</div>}
-      </section>
+      </details>
       <p className="view-footnote">
-        A valid credential is not a connected socket. Harness names are client-reported. Directory
-        profiles label credential owners; they do not attest the person holding a bearer.
+        Harness names are client-reported. Recent requests show observed activity.
       </p>
     </>
   );
@@ -400,12 +415,14 @@ export function SystemView({ data }: { data: Snapshot }) {
   );
 }
 
-export function MemoryView({ data, project }: { data: Snapshot; project: string }) {
-  const projects = data.projects.filter((item) => !project || item.id === project);
+export function MemorySyncView({ data, project }: { data: Snapshot; project: string }) {
+  const [status, setStatus] = useState('');
   const sync = data.memory_sync;
-  const syncEntries =
-    sync?.entries.filter((entry) => !project || entry.project_id === project) ?? [];
-  const syncLabels = {
+  const scoped = (projectId: string) => !project || projectId === project;
+  const entries = sync?.entries.filter((entry) => scoped(entry.project_id)) ?? [];
+  const inventory = sync?.discovery.filter((group) => scoped(group.project_id)) ?? [];
+  const visible = status ? entries.filter((entry) => entry.status === status) : entries;
+  const statusLabels = {
     synced: 'Synced',
     unchanged: 'Current',
     needs_review: 'Review needed',
@@ -415,206 +432,203 @@ export function MemoryView({ data, project }: { data: Snapshot; project: string 
   };
   return (
     <>
-      <div className="system-panels">
-        {data.memory_totals ? (
-          projects.map((item) => {
-            const counts = data.memory_totals?.find((row) => row.project_id === item.id);
-            return (
-              <article className="system-card" key={item.id}>
-                <h3>{item.name}</h3>
-                <dl>
-                  <div>
-                    <dt>Active memories</dt>
-                    <dd>{counts?.active ?? 0}</dd>
-                  </div>
-                  <div>
-                    <dt>Proposed</dt>
-                    <dd>{counts?.proposed ?? 0}</dd>
-                  </div>
-                  <div>
-                    <dt>Added in the last seven days</dt>
-                    <dd>{counts?.added_week ?? 0}</dd>
-                  </div>
-                  <div>
-                    <dt>Last added</dt>
-                    <dd>{counts?.last_added ? timeLabel(counts.last_added) : 'None recorded'}</dd>
-                  </div>
-                </dl>
-              </article>
-            );
-          })
-        ) : (
-          <p className="run-note">Waiting for the collector to report memory counts.</p>
-        )}
-        {!project && data.ticket_totals && (
-          <article className="system-card">
-            <h3>Ticket coordination</h3>
-            <dl>
-              <div>
-                <dt>Open threads</dt>
-                <dd>{data.ticket_totals.open}</dd>
-              </div>
-              <div>
-                <dt>Resolved threads</dt>
-                <dd>{data.ticket_totals.resolved}</dd>
-              </div>
-              <div>
-                <dt>Recorded updates</dt>
-                <dd>{data.ticket_totals.events}</dd>
-              </div>
-            </dl>
-          </article>
-        )}
-      </div>
-      {sync ? (
-        <section className="table-panel">
-          <div className="section-heading">
-            <div>
-              <h3>Memory sync</h3>
-              <p>Last checked {timeLabel(sync.checked_at)}</p>
-              <p>Source review and saved records are tracked separately.</p>
-              {sync.discovery
-                .filter((group) => !project || group.project_id === project)
-                .map((group) => (
-                  <p key={group.project_id + group.harness}>
-                    {projects.find((item) => item.id === group.project_id)?.name} · {group.harness}{' '}
-                    ·{' '}
-                    {group.available
-                      ? group.unreviewed +
-                        ' unreviewed sources' +
-                        (group.reviewed ? ' · ' + group.reviewed + ' reviewed and kept local' : '')
-                      : 'Source inventory unavailable'}
-                  </p>
-                ))}
-            </div>
+      <section className="table-panel">
+        <div className="table-title">
+          <h2>
+            <Icon name="refresh" size={18} />
+            Memory sync
+          </h2>
+          {sync && <span>Last checked {timeLabel(sync.checked_at)}</span>}
+        </div>
+        {entries.length > 0 && (
+          <div className="catalog-toolbar">
+            <select
+              aria-label="Sync status"
+              value={status}
+              onChange={(event) => setStatus(event.target.value)}
+            >
+              <option value="">All sync statuses</option>
+              {[...new Set(entries.map((entry) => entry.status))].map((value) => (
+                <option key={value} value={value}>
+                  {statusLabels[value]}
+                </option>
+              ))}
+            </select>
           </div>
-          {syncEntries.length ? (
-            <div className="table-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Memory</th>
-                    <th>Source</th>
-                    <th>Project</th>
-                    <th>Status</th>
-                    <th>Last sync</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {syncEntries.map((entry) => (
-                    <tr key={entry.id}>
-                      <td>{entry.title}</td>
-                      <td>{entry.harness}</td>
-                      <td>{projects.find((item) => item.id === entry.project_id)?.name}</td>
-                      <td>
-                        {syncLabels[entry.status]}
-                        {entry.version ? ' · v' + entry.version : ''}
-                      </td>
-                      <td>{entry.synced_at ? timeLabel(entry.synced_at) : 'No sync recorded'}</td>
-                    </tr>
+        )}
+        {visible.length ? (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  {['Record', 'Source', 'Project', 'Status', 'Last sync'].map((label) => (
+                    <th scope="col" key={label}>
+                      {label}
+                    </th>
                   ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="empty">No memory sync entries in the selected scope.</p>
-          )}
-        </section>
-      ) : (
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((entry) => (
+                  <tr key={entry.id}>
+                    <td>
+                      <b>{entry.title}</b>
+                      {entry.version && <small>Version {entry.version}</small>}
+                    </td>
+                    <td>{entry.harness}</td>
+                    <td>{projectName(data, entry.project_id)}</td>
+                    <td>
+                      <span className="count-chip">{statusLabels[entry.status]}</span>
+                    </td>
+                    <td>{entry.synced_at ? timeLabel(entry.synced_at) : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="empty">
+            {sync ? 'No sync entries match this view.' : 'No sync report from the collector.'}
+          </p>
+        )}
+      </section>
+      {inventory.length > 0 && (
         <section className="table-panel">
           <div className="table-title">
-            <h3>Memory sync</h3>
+            <h2>Source inventory</h2>
           </div>
-          <p className="empty">The collector has no memory sync report available.</p>
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  {['Project', 'Source', 'Unreviewed', 'Reviewed and kept local'].map((label) => (
+                    <th scope="col" key={label}>
+                      {label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {inventory.map((group) => (
+                  <tr key={group.project_id + group.harness}>
+                    <td>{projectName(data, group.project_id)}</td>
+                    <td>{group.harness}</td>
+                    {group.available ? (
+                      <>
+                        <td>{group.unreviewed}</td>
+                        <td>{group.reviewed ?? 0}</td>
+                      </>
+                    ) : (
+                      <td colSpan={2}>Source inventory unavailable</td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
       )}
     </>
   );
 }
 
-export function OverviewView({
-  data,
-  project,
-  onExplore,
-  onActivity,
-}: {
-  data: Snapshot;
-  project: string;
-  onExplore: (id: string) => void;
-  onActivity: (id: string) => void;
-}) {
-  const records = data.records.filter((r) => !project || r.project_id === project);
-  const sessions = data.sessions.filter((s) => !project || s.project_id === project);
-  const cards = [
-    [
-      'project',
-      'Projects in view',
-      data.projects.filter((p) => !project || p.id === project).length,
-    ],
-    ['memory', 'Loaded memories', records.length],
-    [
-      'users',
-      'Directory entries',
-      data.users?.filter(
-        (u) =>
-          !project ||
-          data.memberships?.some((m) => m.subject_id === u.id && m.project_id === project),
-      ).length ?? 0,
-    ],
-    ['agent', 'Loaded project sessions', sessions.length],
+const displayNumber = new Intl.NumberFormat('en');
+
+export function OverviewView({ data }: { data: Snapshot }) {
+  const counts = data.memory_totals;
+  const byProject = new Map(counts?.map((entry) => [entry.project_id, entry]));
+  const growth = data.projects.toSorted(
+    (a, b) => (byProject.get(b.id)?.added_week ?? 0) - (byProject.get(a.id)?.added_week ?? 0),
+  );
+  const metrics = [
+    {
+      label: 'Active records',
+      icon: 'memory',
+      value: counts?.reduce((total, row) => total + row.active, 0),
+    },
+    {
+      label: 'Added in 7 days',
+      icon: 'upload',
+      value: counts?.reduce((total, row) => total + row.added_week, 0),
+    },
+    {
+      label: `Operations in ${data.window_hours} hours`,
+      icon: 'activity',
+      value: data.totals.requests,
+    },
+    {
+      label: 'Open ticket threads',
+      icon: 'messages',
+      value: data.ticket_totals?.open,
+      detail: data.ticket_totals
+        ? `${data.ticket_totals.resolved} resolved · ${data.ticket_totals.events} recorded updates`
+        : undefined,
+    },
   ] as const;
   return (
     <>
-      <section className="overview-hero">
-        <div>
-          <span className="eyebrow">THE WORKSPACE AT A GLANCE</span>
-          <h2>
-            Shared knowledge.
-            <br />
-            <em>A wider perspective.</em>
-          </h2>
-          <p>Explore the projects, people and agents building context together.</p>
-          <button onClick={() => onExplore(project)}>
-            Open the context atlas
-            <Icon name="arrow" size={16} />
-          </button>
-        </div>
-        <div className="overview-constellation" aria-hidden="true">
-          <div className="constellation-ring ring-a" />
-          <div className="constellation-ring ring-b" />
-          <span className="planet main-planet">
-            <Icon name="memory" size={30} />
-          </span>
-          <span className="planet planet-a">
-            <Icon name="project" size={21} />
-          </span>
-          <span className="planet planet-b">
-            <Icon name="agent" size={19} />
-          </span>
-          <span className="planet planet-c">
-            <Icon name="users" size={17} />
-          </span>
-        </div>
-      </section>
-      <div className="workspace-counts">
-        {cards.map(([icon, label, value]) => (
-          <div key={label}>
-            <Icon name={icon} size={18} />
-            <span>{label}</span>
-            <strong>{value}</strong>
-          </div>
+      <div className="metrics">
+        {metrics.map((metric) => (
+          <article className="metric" key={metric.label}>
+            <span className="metric-heading">
+              {metric.label}
+              <span className="metric-icon">
+                <Icon name={metric.icon} size={17} />
+              </span>
+            </span>
+            <strong>
+              {metric.value === undefined ? 'Unavailable' : displayNumber.format(metric.value)}
+            </strong>
+            {'detail' in metric && metric.detail && <small>{metric.detail}</small>}
+          </article>
         ))}
       </div>
-      <Suspense fallback={<div className="loading-panel">Loading activity insights…</div>}>
-        <Insights data={data} project={project} />
-      </Suspense>
-      <div className="section-heading">
-        <div>
-          <h2>Your projects</h2>
-          <p>Loaded context and sharing policies, organized by name.</p>
+      <section className="table-panel context-growth">
+        <div className="table-title">
+          <h2>
+            <Icon name="memory" size={18} />
+            Context by project
+          </h2>
+          <a className="link-button secondary" href={workspaceHref('memory')}>
+            Browse records <Icon name="arrow" size={15} />
+          </a>
         </div>
-      </div>
-      <ProjectsView data={data} project={project} onExplore={onExplore} onActivity={onActivity} />
+        {growth.length ? (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  {['Project', 'Active records', 'Proposed', 'Added in 7 days', 'Last added'].map(
+                    (label) => (
+                      <th scope="col" key={label}>
+                        {label}
+                      </th>
+                    ),
+                  )}
+                </tr>
+              </thead>
+              <tbody>
+                {growth.map((p) => {
+                  const entry = byProject.get(p.id);
+                  return (
+                    <tr key={p.id}>
+                      <td>
+                        <a href={workspaceHref('memory', p.id)}>{projectName(data, p.id)}</a>
+                      </td>
+                      <td>{counts ? displayNumber.format(entry?.active ?? 0) : '—'}</td>
+                      <td>{counts ? displayNumber.format(entry?.proposed ?? 0) : '—'}</td>
+                      <td>{counts ? displayNumber.format(entry?.added_week ?? 0) : '—'}</td>
+                      <td>{entry?.last_added ? timeLabel(entry.last_added) : '—'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="empty">No projects in the snapshot.</p>
+        )}
+      </section>
     </>
   );
 }

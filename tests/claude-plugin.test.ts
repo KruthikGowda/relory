@@ -1,12 +1,20 @@
-import { beforeAll, afterAll, test, expect } from 'vitest';
+import { beforeAll, afterAll, test, expect, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { fixture } from './helpers.js';
 import { buildApp } from '../apps/api/src/app.js';
 import { newToken, tokenDigest, canonicalHash } from '../packages/security/src/index.js';
-import { pluginConnection, runPluginHook } from '../scripts/claude-plugin-runtime.js';
+import {
+  pluginConnection,
+  readClaudePluginConnection,
+  runPluginHook,
+} from '../scripts/claude-plugin-runtime.js';
 let f: Awaited<ReturnType<typeof fixture>>,
   app: Awaited<ReturnType<typeof buildApp>>,
   client: Client,
@@ -16,7 +24,7 @@ const logs: string[] = [];
 beforeAll(async () => {
   f = await fixture();
   token = newToken();
-  await f.owner.query("UPDATE app.projects SET name='RETAIL' WHERE id=$1", [f.project]);
+  await f.owner.query("UPDATE app.projects SET name='PORTAL' WHERE id=$1", [f.project]);
   await f.owner.query(
     "INSERT INTO app.organization_memberships VALUES($1,$2,'maintainer',false,false)",
     [f.org, f.subject],
@@ -53,6 +61,194 @@ afterAll(async () => {
   await f?.db.close();
 });
 const env = () => ({ CLAUDE_PLUGIN_OPTION_MCP_URL: url, CLAUDE_PLUGIN_OPTION_API_TOKEN: token });
+test('Claude saves memory from a linked worktree with a different folder name', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'relory-claude-worktree-')));
+  try {
+    const main = join(root, 'PORTAL');
+    const cwd = join(root, 'request-validation');
+    await mkdir(main);
+    const exec = promisify(execFile);
+    const git = (...args: string[]) =>
+      exec('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: main });
+    await git('init');
+    await git(
+      '-c',
+      'user.name=Relory Fixture',
+      '-c',
+      'user.email=fixture@example.test',
+      'commit',
+      '--allow-empty',
+      '--no-gpg-sign',
+      '-m',
+      'Initialize fixture',
+    );
+    await git('worktree', 'add', '--detach', cwd, 'HEAD');
+    const session_id = randomUUID();
+    const invoke = (action: string, input: object) =>
+      runPluginHook(action, JSON.stringify({ session_id, cwd, ...input }), env(), [url]);
+    const prompt = await invoke('prompt', {
+      hook_event_name: 'UserPromptSubmit',
+      prompt: 'Check the linked worktree fixture.',
+    });
+    expect(JSON.parse(prompt!)).toHaveProperty('hookSpecificOutput');
+    expect(
+      await invoke('checkpoint', {
+        hook_event_name: 'Stop',
+        last_assistant_message: 'The worktree fixture uses the registered project.',
+      }),
+    ).toBe('{}');
+    const row = (
+      await f.owner.query(
+        'SELECT project_id, completion_result FROM app.lifecycle_tasks WHERE client_key=$1',
+        [tokenDigest('claude:' + session_id)],
+      )
+    ).rows[0];
+    expect(row).toMatchObject({
+      project_id: f.project,
+      completion_result: { memory_review_status: 'captured_evidence' },
+    });
+
+    const teammate = randomUUID();
+    const teammateToken = newToken();
+    await f.owner.query('INSERT INTO app.subjects(id,organization_id) VALUES($1,$2)', [
+      teammate,
+      f.org,
+    ]);
+    await f.owner.query(
+      "INSERT INTO app.organization_memberships VALUES($1,$2,'maintainer',false,false)",
+      [f.org, teammate],
+    );
+    await f.owner.query("INSERT INTO app.memberships VALUES($1,$2,$3,'maintainer')", [
+      f.org,
+      f.consumer,
+      teammate,
+    ]);
+    await f.owner.query(
+      "INSERT INTO app.organization_credentials(id,organization_id,subject_id,token_hash,scopes,expires_at) VALUES($1,$2,$3,$4,$5,clock_timestamp()+interval '1 hour')",
+      [
+        randomUUID(),
+        f.org,
+        teammate,
+        tokenDigest(teammateToken),
+        ['context:read', 'context:publish', 'work:write'],
+      ],
+    );
+    const otherSession = randomUUID();
+    const restricted = (action: string, input: object) =>
+      runPluginHook(
+        action,
+        JSON.stringify({ session_id: otherSession, cwd, ...input }),
+        { ...env(), CLAUDE_PLUGIN_OPTION_API_TOKEN: teammateToken },
+        [url],
+      );
+    expect(
+      JSON.parse(
+        (await restricted('prompt', {
+          hook_event_name: 'UserPromptSubmit',
+          prompt: 'Check the linked worktree fixture.',
+        }))!,
+      ),
+    ).not.toHaveProperty('hookSpecificOutput');
+    expect(
+      await restricted('checkpoint', {
+        hook_event_name: 'Stop',
+        last_assistant_message: 'This reply has no authorized memory task.',
+      }),
+    ).toBe('{}');
+    expect(
+      (
+        await f.owner.query('SELECT id FROM app.lifecycle_tasks WHERE client_key=$1', [
+          tokenDigest('claude:' + otherSession),
+        ])
+      ).rows,
+    ).toEqual([]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+test('the macOS fallback selects only the team plugin token from the default profile', async () => {
+  const wrong = newToken();
+  const approved = 'https://relory.example.test/mcp';
+  const read = vi.fn(async () =>
+    JSON.stringify({
+      oauth: { accessToken: wrong },
+      pluginSecrets: {
+        'relory@another-team': { api_token: wrong },
+        'relory@relory-team': { api_token: token },
+      },
+    }),
+  );
+  await expect(readClaudePluginConnection(approved, {}, read)).resolves.toEqual({
+    url: approved,
+    token,
+  });
+  expect(read).toHaveBeenCalledWith(
+    ['find-generic-password', '-s', 'Claude Code-credentials', '-a', expect.any(String), '-w'],
+    undefined,
+    1024 * 1024,
+  );
+  read.mockClear();
+  await expect(
+    readClaudePluginConnection(approved, { CLAUDE_CONFIG_DIR: '/other/claude-profile' }, read),
+  ).rejects.toThrow();
+  expect(read).not.toHaveBeenCalled();
+  read.mockResolvedValueOnce(
+    JSON.stringify({ pluginSecrets: { 'relory@another-team': { api_token: wrong } } }),
+  );
+  await expect(readClaudePluginConnection(approved, {}, read)).rejects.toThrow();
+});
+test('Claude saves through the local credential when the host omits the hook token', async () => {
+  const session_id = randomUUID();
+  const cwd = '/Users/synthetic/PORTAL';
+  const options = { CLAUDE_PLUGIN_OPTION_MCP_URL: url };
+  const load = async (endpoint: string) => {
+    expect(endpoint).toBe(url);
+    return { url, token };
+  };
+  const invoke = (action: string, input: object) =>
+    runPluginHook(action, JSON.stringify({ session_id, cwd, ...input }), options, [url], load);
+  expect(
+    JSON.parse(
+      (await invoke('prompt', {
+        hook_event_name: 'UserPromptSubmit',
+        prompt: 'Check the stable client timeout.',
+      }))!,
+    ),
+  ).toHaveProperty('hookSpecificOutput');
+  const stop = (last_assistant_message: string) =>
+    invoke('checkpoint', { hook_event_name: 'Stop', last_assistant_message });
+  expect(await stop('')).toBe('{}');
+  const completed = async () =>
+    (
+      await f.owner.query('SELECT completion_result FROM app.lifecycle_tasks WHERE client_key=$1', [
+        tokenDigest('claude:' + session_id),
+      ])
+    ).rows[0]?.completion_result;
+  expect(await completed()).toBeNull();
+  expect(await stop('The client timeout stays at 1200 milliseconds.')).toBe('{}');
+  expect(await completed()).toMatchObject({ memory_review_status: 'captured_evidence' });
+});
+test('a missing hook credential is advisory and cannot select another endpoint', async () => {
+  const loader = async () => {
+    throw Error('No local credential');
+  };
+  expect(await runPluginHook('prompt', '{}', {}, [url], loader)).toBe('{}');
+  expect(await runPluginHook('checkpoint', '{}', {}, [url], loader)).toBe('{}');
+  expect(await runPluginHook('session-start', '{}', {}, [url], loader)).toContain('not configured');
+  const denied = vi.fn(async () => ({ url, token }));
+  expect(
+    await runPluginHook(
+      'guard',
+      '{}',
+      {
+        CLAUDE_PLUGIN_OPTION_MCP_URL: 'https://unapproved.example/mcp',
+      },
+      [url],
+      denied,
+    ),
+  ).toContain('deny');
+  expect(denied).not.toHaveBeenCalled();
+});
 test('native manifest uses secure options, scoped direct MCP hooks and exec args without embedding a token', async () => {
   const root = 'integrations/claude/relory/';
   const m = JSON.parse(await readFile(root + '.claude-plugin/plugin.json', 'utf8'));
@@ -62,6 +258,9 @@ test('native manifest uses secure options, scoped direct MCP hooks and exec args
   expect(m.userConfig.api_token.required).toBe(true);
   expect(m.userConfig.mcp_url.options).toEqual(
     JSON.parse(await readFile(root + 'scripts/approved-endpoints.json', 'utf8')),
+  );
+  expect(config.relory.headersHelper).toBe(
+    'node "${CLAUDE_PLUGIN_ROOT}/scripts/runtime.mjs" claude-headers',
   );
   expect(config.relory.headers.Authorization).toBe('Bearer ${user_config.api_token}');
   expect(config.relory.type).toBe('http');
@@ -171,7 +370,7 @@ test('plugin-scoped publication is locally screened for secrets and instruction 
 });
 test('plugin uses private checkpoint and quiet Stop without inspecting reply or transcript', async () => {
   const session = randomUUID(),
-    cwd = '/Users/synthetic/RETAIL';
+    cwd = '/Users/synthetic/PORTAL';
   const input = {
     hook_event_name: 'UserPromptSubmit',
     session_id: session,
@@ -234,4 +433,73 @@ test('plugin uses private checkpoint and quiet Stop without inspecting reply or 
   expect(JSON.stringify(state)).not.toContain(canary);
   expect(logs.join('')).not.toContain(canary);
   expect(logs.join('')).not.toContain(token);
+});
+
+test('Claude’s configured remote helper reads the current Keychain token and refuses a different origin', async () => {
+  const origin = 'https://relory.example.test/mcp';
+  const stale = newToken();
+  const options = {
+    CLAUDE_PLUGIN_OPTION_API_TOKEN: stale,
+    CLAUDE_CODE_MCP_SERVER_URL: origin,
+  };
+  const load = vi.fn(async () => ({ url: origin, token }));
+  const reply = await runPluginHook('claude-headers', '', options, [origin], load);
+  expect(JSON.parse(reply!).Authorization).toBe('Bearer ' + token);
+  expect(reply).not.toContain(stale);
+  load.mockClear();
+  await expect(
+    runPluginHook(
+      'claude-headers',
+      '',
+      {
+        ...options,
+        CLAUDE_CODE_MCP_SERVER_URL: 'https://other.test/mcp',
+      },
+      [origin],
+      load,
+    ),
+  ).rejects.toThrow();
+  expect(load).not.toHaveBeenCalled();
+  const custom = await runPluginHook(
+    'claude-headers',
+    '',
+    {
+      ...options,
+      CLAUDE_CONFIG_DIR: '/other/claude',
+    },
+    [origin],
+    load,
+  );
+  expect(JSON.parse(custom!).Authorization).toBe('Bearer ' + stale);
+  expect(load).not.toHaveBeenCalled();
+  await expect(
+    runPluginHook(
+      'claude-headers',
+      '',
+      { CLAUDE_CODE_MCP_SERVER_URL: origin, CLAUDE_CONFIG_DIR: '/other/claude' },
+      [origin],
+      load,
+    ),
+  ).resolves.toBe('{}');
+  expect(load).not.toHaveBeenCalled();
+});
+
+test('the bundled Claude helper emits exactly one header object', async () => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'relory-claude-headers-')));
+  try {
+    const runtime = join(dir, 'runtime.mjs');
+    const { copyFile, writeFile } = await import('node:fs/promises');
+    await copyFile('integrations/claude/relory/scripts/runtime.mjs', runtime);
+    await writeFile(join(dir, 'approved-endpoints.json'), JSON.stringify([url]));
+    const result = await promisify(execFile)(process.execPath, [runtime, 'claude-headers'], {
+      env: { ...env(), CLAUDE_CODE_MCP_SERVER_URL: url, CLAUDE_CONFIG_DIR: dir },
+      timeout: 5000,
+    });
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      Authorization: 'Bearer ' + token,
+      'X-Relory-Harness': 'claude',
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

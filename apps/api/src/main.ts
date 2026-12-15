@@ -34,6 +34,9 @@ async function main() {
     app = await buildApp({
       db,
       publicUrl: c.PUBLIC_URL,
+      ...(c.RELORY_DIRECT_COMPOSE_ORIGIN
+        ? { directComposeOrigin: c.RELORY_DIRECT_COMPOSE_ORIGIN }
+        : {}),
       allowedOrigins: c.allowedOrigins,
       trustedProxyAddresses: c.trustedProxyAddresses,
       ...(c.rateLimitHmacKey ? { rateLimitHmacKey: c.rateLimitHmacKey } : {}),

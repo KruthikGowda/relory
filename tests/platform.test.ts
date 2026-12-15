@@ -3495,7 +3495,7 @@ paths:
   });
   it('preserves declared repository, branch, commit and migration references across versions', async () => {
     const reference = {
-      repository_ref: 'setu/retail',
+      repository_ref: 'example/portal',
       branch: 'feature/refund-idempotency',
       commit_sha: 'a'.repeat(40),
       migration_id: '2026_005_refund_idempotency',

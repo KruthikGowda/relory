@@ -133,7 +133,7 @@ test('a disconnected Relory server returns a prompt notice without a blocking de
   }
 });
 
-test('the packaged Codex guard permits ordinary tools and valid inbox calls while still rejecting sensitive input', async () => {
+test('the packaged Codex guard permits ordinary tools and valid inbox calls and rejects sensitive input after a slow Keychain lookup', async () => {
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'relory-packaged-guard-')));
   try {
     const plugin = resolve('integrations/native/plugins/relory');
@@ -154,7 +154,7 @@ Object.defineProperty(process, 'platform', { value: 'darwin' });
 os.homedir = () => process.cwd();
 childProcess.spawn = (file, args, options) =>
   file === '/usr/bin/security'
-    ? spawn(process.execPath, ['-e', 'process.stdout.write("ctx_" + "a".repeat(43))'], options)
+    ? spawn(process.execPath, ['-e', 'setTimeout(() => process.stdout.write("ctx_" + "a".repeat(43)), 2400)'], options)
     : spawn(file, args, options);
 syncBuiltinESMExports();`,
     );

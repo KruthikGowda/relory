@@ -260111,6 +260111,18 @@ var exploreSchema = external_exports.strictObject({
   limit: external_exports.number().int().min(1).max(10).default(5),
   max_bytes: external_exports.number().int().min(512).max(12e3).default(2500)
 });
+var inventorySnapshotSchema = external_exports.strictObject({
+  revision: external_exports.string().regex(/^\d{1,20}$/),
+  epoch: external_exports.string().regex(/^[a-f0-9]{32}$/),
+  at: external_exports.iso.datetime({ offset: true })
+});
+var inventorySchema = external_exports.strictObject({
+  after: uuid3.optional(),
+  snapshot: inventorySnapshotSchema.optional(),
+  limit: external_exports.number().int().min(1).max(100).optional()
+}).refine((value) => Boolean(value.after) === Boolean(value.snapshot), {
+  message: "Continuation requires its snapshot"
+});
 var searchSchema = external_exports.strictObject({
   query: external_exports.string().trim().min(1).max(512),
   cursor: external_exports.string().max(128).optional(),
@@ -260142,6 +260154,7 @@ var startTaskSchema = external_exports.strictObject({
 var readSchema = external_exports.strictObject({
   id: uuid3,
   discovery_scope: external_exports.enum(["project", "authorized_projects"]).optional(),
+  inventory_snapshot: inventorySnapshotSchema.optional(),
   version: external_exports.number().int().positive().optional(),
   section: external_exports.strictObject({
     path: external_exports.string().trim().min(1).max(240).optional(),

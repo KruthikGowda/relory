@@ -109,6 +109,7 @@ export type Snapshot = {
   connection_metadata?: { network_address: string; device: string; identity: string };
   window_hours: number;
   truncated: boolean;
+  coverage?: { records_truncated: boolean; events_truncated: boolean };
   totals: {
     requests: number;
     failures: number;

@@ -58,9 +58,15 @@ export const privateCheckpointWireSchema = contextHookSchema.safeExtend({
   checkpoint_version: z.literal(4),
   checkpoint: contextHookSchema.shape.checkpoint.unwrap(),
 });
-export const mcpToolSchemas = { ...toolSchemas, context_hook: mcpLifecycleSchema };
+export const mcpToolSchemas = {
+  ...toolSchemas,
+  context_hook: mcpLifecycleSchema,
+  read_context: toolSchemas.read_context.omit({ inventory_snapshot: true }),
+};
 export const checkpointToolSchemas = { ...mcpToolSchemas, context_hook: checkpointHookSchema };
 export const descriptions: Record<ToolName, string> = {
+  context_inventory:
+    'List bounded project-local metadata for nonrestricted, agent-authored records. Continue with after and the returned snapshot; restart on INVENTORY_STALE. Read selected records separately.',
   context_hook:
     'Native lifecycle: retrieve bounded context, check edits, verify completion review. A typed no-new-facts acknowledgement avoids an empty model call. Missing review gets one correction then stays pending. Server scans input; correlation IDs grant no authority. No reply/transcript input.',
   complete_task:
@@ -94,6 +100,8 @@ export const descriptions: Record<ToolName, string> = {
 };
 /** Compact discovery labels for native clients; validators, ACLs and full workflow stay shared. */
 export const checkpointDescriptions: Record<ToolName, string> = {
+  context_inventory:
+    'Project-local metadata page. Continue with after and snapshot; restart if stale.',
   context_hook:
     'HOST ONLY: native prompt/edit hook. Models must not call this; Stop publishes selected facts automatically.',
   complete_task:
@@ -253,6 +261,8 @@ export async function serveMcp(
     if (checkpointVersion >= 2 && ['start_task', 'complete_task'].includes(name)) return false;
     if (name === 'context_hook' || name === 'complete_task')
       return !p.sourcePublisher && p.scopes.includes('context:read');
+    // Obsidian uses organization MCP. Keep the project model tool list compact.
+    if (name === 'context_inventory') return false;
     if (name === 'explore_context')
       return (
         !p.sourcePublisher &&

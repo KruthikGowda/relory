@@ -12,6 +12,10 @@ const schema = z
     HOST: z.string().default('127.0.0.1'),
     PORT: z.coerce.number().int().min(1).max(65535).default(3000),
     PUBLIC_URL: z.url(),
+    RELORY_DIRECT_COMPOSE_ORIGIN: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      z.url().optional(),
+    ),
     DATABASE_URL: z.string().min(1).optional(),
     DATABASE_URL_FILE: z.string().min(1).optional(),
     RATE_LIMIT_HMAC_KEY_FILE: z.string().min(1).optional(),

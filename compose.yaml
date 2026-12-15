@@ -26,6 +26,7 @@ services:
       HOST: 0.0.0.0
       PORT: 3000
       PUBLIC_URL: ${PUBLIC_URL:-http://127.0.0.1:3000}
+      RELORY_DIRECT_COMPOSE_ORIGIN: ${RELORY_DIRECT_COMPOSE_ORIGIN:-}
       DATABASE_URL: postgresql://context_app:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in an ignored environment file}@postgres:5432/context
       DB_TLS: 'false'
       ALLOWED_ORIGINS: ''

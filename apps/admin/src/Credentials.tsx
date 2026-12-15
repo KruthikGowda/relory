@@ -1,4 +1,6 @@
 import { TokenTree } from './TokenTree';
+import { Icon } from './Icons';
+import { workspaceHref } from './workspace-route';
 import type { CredentialMetadata } from './types';
 import { useEffect, useRef, useState } from 'react';
 import type { Snapshot } from './types';
@@ -6,8 +8,10 @@ import { projectName, userName } from './labels';
 type AccessRequest = {
   id: string;
   username: string;
+  display_name?: string;
   pairing_code: string;
   expires_at: string;
+  team_id?: string;
   state: 'pending' | 'approved' | 'claimed' | 'denied';
 };
 export default function Credentials({
@@ -26,16 +30,20 @@ export default function Credentials({
     [invite, setInvite] = useState<{ setup_command: string; expires_at: string } | null>(null),
     [enrollmentAvailable, setEnrollmentAvailable] = useState(false),
     [requests, setRequests] = useState<AccessRequest[]>([]),
-    [setupCommand, setSetupCommand] = useState(''),
+    [teams, setTeams] = useState<{ id: string; label: string }[]>([]),
+    [teamId, setTeamId] = useState(''),
+    [setupCommand, setExamplepCommand] = useState(''),
     [review, setReview] = useState<AccessRequest | null>(null),
     [pairingCode, setPairingCode] = useState(''),
     [name, setName] = useState(''),
     [person, setPerson] = useState('new'),
     [username, setUsername] = useState(''),
+    [displayName, setDisplayName] = useState(''),
     [role, setRole] = useState('contributor'),
     [days, setDays] = useState(30),
     [notice, setNotice] = useState(''),
-    [scope, setScope] = useState<'selected' | 'organization'>('selected'),
+    [scope, setScope] = useState<'' | 'selected' | 'organization'>('selected'),
+    [organizationConfirmed, setOrganizationConfirmed] = useState(false),
     [selectedProjects, setSelectedProjects] = useState<string[]>(project ? [project] : []),
     [endpoint, setEndpoint] = useState(''),
     [loading, setLoading] = useState(true);
@@ -48,14 +56,19 @@ export default function Credentials({
   const personMemberships = data.memberships?.filter((m) => m.subject_id === person) ?? [];
   const validSelection =
     person === 'new'
-      ? scope === 'organization' || selectedProjects.length > 0
-      : personMemberships.length > 0;
+      ? (scope === 'organization' && (!review || organizationConfirmed)) ||
+        (scope === 'selected' &&
+          selectedProjects.length > 0 &&
+          selectedProjects.every((id) => data.projects.some((project) => project.id === id)))
+      : personMemberships.length > 0 &&
+        !!data.users?.some((user) => user.id === person && !user.disabled);
   const loadRequests = async () => {
     const response = await fetch('/admin/access-requests', { cache: 'no-store' });
     if (!response.ok) return;
     const result = await response.json();
-    setSetupCommand(result.setup_command);
+    setExamplepCommand(result.setup_command);
     setRequests(result.requests);
+    setTeams(result.teams ?? []);
   };
   const load = async () => {
     setLoading(true);
@@ -94,7 +107,11 @@ export default function Credentials({
       const credential = {
         name,
         ...(person === 'new'
-          ? { username, ...(scope === 'selected' ? { project_ids: selectedProjects } : {}) }
+          ? {
+              username,
+              ...(displayName.trim() ? { display_name: displayName.trim() } : {}),
+              ...(scope === 'selected' ? { project_ids: selectedProjects } : {}),
+            }
           : { subject_id: person }),
         role,
         days,
@@ -106,7 +123,15 @@ export default function Credentials({
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(
             review
-              ? { id: review.id, pairing_code: pairingCode.trim().toUpperCase(), credential }
+              ? {
+                  id: review.id,
+                  pairing_code: pairingCode.trim().toUpperCase(),
+                  credential,
+                  team_id: teamId || null,
+                  ...(person === 'new' && scope === 'organization' && organizationConfirmed
+                    ? { organization_scope_confirmed: true }
+                    : {}),
+                }
               : credential,
           ),
         },
@@ -114,19 +139,29 @@ export default function Credentials({
       if (!r.ok) {
         const code = (await r.json()).code;
         throw Error(
-          code === 'IDENTITY_ALREADY_EXISTS'
-            ? 'This username already exists. Select its existing person instead.'
-            : code === 'FORBIDDEN'
-              ? 'The selected person or projects are no longer eligible. Refresh and check project access.'
-              : code === 'INVALID_INPUT'
-                ? 'Check the credential name, username, project selection and expiry.'
-                : 'Credential creation could not be confirmed. Refresh the list before retrying.',
+          code === 'TEAM_UNAVAILABLE'
+            ? 'That team is unavailable. Refresh the requests and choose another team.'
+            : code === 'IDENTITY_ALREADY_EXISTS'
+              ? 'This username already exists. Select its existing person instead.'
+              : code === 'FORBIDDEN'
+                ? 'The selected person or projects are no longer eligible. Refresh and check project access.'
+                : code === 'INVALID_INPUT'
+                  ? 'Check the credential name, username, project selection and expiry.'
+                  : 'Credential creation could not be confirmed. Refresh the list before retrying.',
         );
       }
       if (review) {
         setReview(null);
+        setScope('selected');
+        setOrganizationConfirmed(false);
+        setSelectedProjects([]);
         setPairingCode('');
-        setNotice('Access approved. The teammate’s setup command can retrieve it automatically.');
+        const approvedTeam = teams.find((team) => team.id === teamId);
+        setNotice(
+          approvedTeam
+            ? `Access approved. The teammate will join ${approvedTeam.label} when they complete setup.`
+            : 'Access approved. The teammate’s setup command can retrieve it automatically.',
+        );
         await loadRequests();
         return;
       }
@@ -217,9 +252,9 @@ export default function Credentials({
             'In Claude Code, open /plugin configure relory@relory-team and enter the MCP URL and your own token.',
           ]
         : [
-            `codex plugin marketplace add ${origin}/plugins/relory-native-0.1.9.git`,
+            `codex plugin marketplace add ${origin}/plugins/relory-native-0.1.8.git`,
             'codex plugin add relory@relory-team-native',
-            'node "${CODEX_HOME:-$HOME/.codex}/plugins/cache/relory-team-native/relory/0.1.9/scripts/setup.mjs"',
+            'node "${CODEX_HOME:-$HOME/.codex}/plugins/cache/relory-team-native/relory/0.1.8/scripts/setup.mjs"',
             'Enter the MCP URL and your own token in the setup form. Restart Codex, then review and trust the three Relory hooks in Settings → Hooks or /hooks.',
           ];
     return [
@@ -264,24 +299,23 @@ export default function Credentials({
                 )
               }
             >
-              Copy reusable setup command
+              <Icon name="copy" size={16} /> Copy setup command
             </button>
             <button
+              className="secondary"
               onClick={() =>
                 void loadRequests().catch(() => setError('Could not refresh access requests.'))
               }
             >
-              Refresh requests
+              <Icon name="refresh" size={16} /> Refresh requests
             </button>
           </div>
-          <p>
-            Share the same command with any teammate. Confirm their identity and the verification
-            code they see before granting access.
-          </p>
+          <p>Confirm the teammate’s identity and verification code before approving a request.</p>
           {requests.length === 0 && <p>No recent access requests.</p>}
           {requests.map((request) => (
             <div key={request.id} className="credential-actions">
-              <strong>{request.username}</strong>
+              <strong>{request.display_name || request.username}</strong>
+              {request.display_name && <small>@{request.username}</small>}
               <span>
                 {request.state} · {request.pairing_code}
               </span>
@@ -291,21 +325,28 @@ export default function Credentials({
                     disabled={busy || !!secret || !!invite}
                     onClick={() => {
                       setReview(request);
+                      setTeamId(request.team_id ?? '');
                       setPairingCode('');
                       setName('Relory managed setup');
                       setUsername(request.username);
+                      setDisplayName(request.display_name ?? '');
                       setPerson(
                         data.users?.find((u) => u.username === request.username)?.id ?? 'new',
                       );
                       setRole('contributor');
-                      setScope('selected');
+                      setScope('');
+                      setOrganizationConfirmed(false);
                       setSelectedProjects([]);
                       formTitle.current?.focus();
                     }}
                   >
                     Review access
                   </button>
-                  <button disabled={busy} onClick={() => void decline(request)}>
+                  <button
+                    className="danger-button"
+                    disabled={busy}
+                    onClick={() => void decline(request)}
+                  >
                     Decline
                   </button>
                 </>
@@ -339,7 +380,12 @@ export default function Credentials({
                 id="credential-person"
                 aria-labelledby="credential-person-label"
                 value={person}
-                onChange={(e) => setPerson(e.target.value)}
+                disabled={!!review}
+                onChange={(e) => {
+                  setPerson(e.target.value);
+                  setOrganizationConfirmed(false);
+                  setScope('selected');
+                }}
               >
                 <option value="new">New teammate</option>
                 {data.users
@@ -352,6 +398,18 @@ export default function Credentials({
               </select>
             </label>
             {person === 'new' && (
+              <label>
+                Display name
+                <input
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  maxLength={80}
+                  autoComplete="name"
+                  placeholder="e.g. Robin Wakhare"
+                />
+              </label>
+            )}
+            {person === 'new' && (
               <label className="credential-username">
                 Username (no email)
                 <input
@@ -359,9 +417,30 @@ export default function Credentials({
                   maxLength={120}
                   pattern={String.raw`[A-Za-z0-9_][A-Za-z0-9_.\-]*`}
                   value={username}
+                  readOnly={!!review}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="gitlab.username"
                 />
+              </label>
+            )}
+            {review && (
+              <label>
+                Team (optional)
+                <select
+                  aria-describedby="credential-team-help"
+                  value={teamId}
+                  onChange={(event) => setTeamId(event.target.value)}
+                >
+                  <option value="">No team</option>
+                  {teams.map((team) => (
+                    <option key={team.id} value={team.id}>
+                      {team.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="credential-field-help" id="credential-team-help">
+                  Applied when setup completes. Choose project access separately.
+                </span>
               </label>
             )}
             <label>
@@ -405,14 +484,32 @@ export default function Credentials({
                 <select
                   aria-labelledby="credential-scope-label"
                   value={scope}
-                  onChange={(e) =>
-                    setScope(e.target.value === 'selected' ? 'selected' : 'organization')
-                  }
+                  onChange={(e) => {
+                    setScope(
+                      e.target.value === 'selected'
+                        ? 'selected'
+                        : e.target.value === 'organization'
+                          ? 'organization'
+                          : '',
+                    );
+                    setOrganizationConfirmed(false);
+                  }}
                 >
+                  {review && <option value="">Choose project access</option>}
                   <option value="selected">Selected projects</option>
                   <option value="organization">All current and future projects</option>
                 </select>
               </label>
+              {review && scope === 'organization' && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={organizationConfirmed}
+                    onChange={(event) => setOrganizationConfirmed(event.target.checked)}
+                  />
+                  I confirm access to all current and future projects
+                </label>
+              )}
               {scope === 'selected' && (
                 <fieldset className="credential-projects">
                   <legend>Choose up to 12 projects</legend>
@@ -454,10 +551,10 @@ export default function Credentials({
           <div className="credential-form-footer">
             <p className="run-note">
               {person !== 'new'
-                ? 'Issuing another token keeps this person’s memberships and project roles. Its permissions are limited by those roles.'
+                ? 'Existing memberships and roles are preserved.'
                 : scope === 'organization'
                   ? 'This grants access to every current project and enrolls the person into future projects.'
-                  : 'This grants access only to the projects you select.'}
+                  : 'Selected projects only.'}
             </p>
             {review && (
               <label>
@@ -471,7 +568,17 @@ export default function Credentials({
               </label>
             )}
             {review && (
-              <button type="button" onClick={() => setReview(null)}>
+              <button
+                className="secondary"
+                type="button"
+                onClick={() => {
+                  setReview(null);
+                  setScope('selected');
+                  setOrganizationConfirmed(false);
+                  setSelectedProjects([]);
+                  setPairingCode('');
+                }}
+              >
                 Cancel review
               </button>
             )}
@@ -515,7 +622,7 @@ export default function Credentials({
               onClick={() =>
                 void copy(
                   invite.setup_command,
-                  'Setup command copied.',
+                  'Examplep command copied.',
                   'Copy the command from the field above.',
                 )
               }
@@ -552,7 +659,7 @@ export default function Credentials({
                 )
               }
             >
-              Copy MCP URL
+              <Icon name="copy" size={16} /> Copy MCP URL
             </button>
             <button
               onClick={() =>
@@ -563,9 +670,11 @@ export default function Credentials({
                 )
               }
             >
-              Copy token
+              <Icon name="copy" size={16} /> Copy token
             </button>
-            <button onClick={download}>Download credential JSON</button>
+            <button className="secondary" onClick={download}>
+              <Icon name="download" size={16} /> Download credential JSON
+            </button>
             <button
               onClick={() => {
                 setSecret(null);
@@ -575,11 +684,7 @@ export default function Credentials({
               Close secret
             </button>
           </div>
-          <p className="run-note">
-            Share the MCP URL and token privately. Claude receives the workflow from the server; no
-            activation prompt is needed. The optional native setup adds automatic prompt, edit and
-            completion hooks. Keep the token out of URLs, prompts and repositories.
-          </p>
+          <p className="run-note">Share the token through a private channel.</p>
         </div>
       )}
       <div className="table-panel credential-secret">
@@ -590,7 +695,9 @@ export default function Credentials({
               const label = harness === 'claude' ? 'Claude Code' : 'Codex';
               return (
                 <details key={harness}>
-                  <summary>{label} setup</summary>
+                  <summary>
+                    <Icon name="chevron" size={16} /> {label} setup
+                  </summary>
                   <pre>{setup(harness)}</pre>
                   <button
                     onClick={() =>
@@ -601,7 +708,7 @@ export default function Credentials({
                       )
                     }
                   >
-                    Copy {label} setup
+                    <Icon name="copy" size={16} /> Copy {label} setup
                   </button>
                 </details>
               );
@@ -613,19 +720,16 @@ export default function Credentials({
             bearer token. The pilot plugins support the pilot endpoint.
           </p>
         ) : null}
-        <p>
-          Share the setup separately from the token. After the teammate connects, refresh People
-          &amp; agents and expand their named credential.
-        </p>
-        <a className="onboarding-link" href="#people">
-          Check first connection in People &amp; agents
+        <p>Share these instructions separately from the token.</p>
+        <a className="onboarding-link" href={workspaceHref('people', project)}>
+          Check first connection in People &amp; agents <Icon name="arrow" size={16} />
         </a>
       </div>
       <div className="credential-list">
         <div className="section-heading">
           <h2>Named credentials</h2>
           <button className="secondary" onClick={() => void load()} disabled={busy || loading}>
-            Refresh credentials
+            <Icon name="refresh" size={16} /> Refresh credentials
           </button>
         </div>
         {filtered.map((c) => (

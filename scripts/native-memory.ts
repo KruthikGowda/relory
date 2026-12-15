@@ -7,6 +7,7 @@ import {
   guardPrivateTool,
   finishAutomaticCapture,
   nativeEditCheck,
+  retryClaudeCheckpoint,
   type NativeConnection,
   type NativeIdentity,
 } from './private-checkpoint.js';
@@ -22,6 +23,7 @@ export async function runNativeMemory(
   const host = { harness, session: input.session_id, cwd: input.cwd };
   if (input.hook_event_name === 'UserPromptSubmit') {
     try {
+      if (host.harness === 'claude') await retryClaudeCheckpoint(connection, host);
       return await nativePrompt(connection, host, input.prompt, input.turn_id);
     } catch {
       return { systemMessage: 'Relory context is unavailable for this turn.' };

@@ -1,9 +1,11 @@
+import { renewManagedConnection } from './renew-managed-connection.js';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, mkdir, open, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { createInterface } from 'node:readline/promises';
@@ -44,10 +46,15 @@ async function download(origin: string, path: string, limit: number) {
   }
   return Buffer.concat(chunks);
 }
-async function replace(target: string, content: string | Buffer) {
+async function replace(
+  target: string,
+  content: string | Buffer,
+  beforeRename?: () => Promise<void>,
+) {
   const temporary = target + '.' + randomBytes(8).toString('hex');
   try {
     await writeFile(temporary, content, { mode: 0o600, flag: 'wx' });
+    await beforeRename?.();
     await rename(temporary, target);
   } finally {
     await rm(temporary, { force: true });
@@ -198,6 +205,99 @@ async function configureOpenCode(command: string[]) {
   });
 }
 
+const claudeMarketplace = 'relory-team';
+const fullClaudePlugin = 'relory@' + claudeMarketplace;
+
+function jsonObject(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw Error('Invalid Claude Code settings.');
+  return value as Record<string, unknown>;
+}
+
+async function assertClaudeDirectory(path: string) {
+  const info = await lstat(path);
+  if (!info.isDirectory() || info.uid !== process.getuid?.() || (info.mode & 0o022) !== 0)
+    throw Error('Unsafe Claude Code configuration path.');
+}
+
+async function readClaudeSettings(path: string) {
+  const file = await open(
+    path,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  ).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+    return undefined;
+  });
+  if (!file) return undefined;
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || info.uid !== process.getuid?.() || (info.mode & 0o022) !== 0)
+      throw Error('Unsafe Claude Code configuration file.');
+    return await file.readFile('utf8');
+  } finally {
+    await file.close();
+  }
+}
+
+export async function enableClaudeMarketplaceUpdates(directory: string, origin: string) {
+  const url = publicOrigin(origin) + '/plugins/marketplace.json';
+  const exactMarketplace = (entry: unknown) => {
+    const marketplace = jsonObject(entry);
+    const source = jsonObject(marketplace.source);
+    if (source.source !== 'url' || source.url !== url)
+      throw Error('Claude Code tracks a different Relory marketplace.');
+    return marketplace;
+  };
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  await assertClaudeDirectory(directory);
+  const plugins = join(directory, 'plugins');
+  const hasPluginDirectory = await assertClaudeDirectory(plugins).then(
+    () => true,
+    (error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+      return false;
+    },
+  );
+  if (hasPluginDirectory) {
+    const cached = await readClaudeSettings(join(plugins, 'known_marketplaces.json'));
+    const marketplace =
+      cached === undefined ? undefined : jsonObject(JSON.parse(cached))[claudeMarketplace];
+    if (marketplace !== undefined) exactMarketplace(marketplace);
+  }
+  const target = join(directory, 'settings.json');
+  const original = await readClaudeSettings(target);
+  const settings = original === undefined ? {} : jsonObject(JSON.parse(original));
+  // Claude gives the canonical key precedence when both aliases exist.
+  const key =
+    settings.extraKnownMarketplaces === undefined && settings.additionalMarketplaces !== undefined
+      ? 'additionalMarketplaces'
+      : 'extraKnownMarketplaces';
+  for (const field of ['extraKnownMarketplaces', 'additionalMarketplaces']) {
+    if (settings[field] === undefined) continue;
+    const marketplace = jsonObject(settings[field])[claudeMarketplace];
+    if (marketplace !== undefined) exactMarketplace(marketplace);
+  }
+  const marketplaces = settings[key] === undefined ? {} : jsonObject(settings[key]);
+  const current =
+    marketplaces[claudeMarketplace] === undefined
+      ? { source: { source: 'url', url } }
+      : exactMarketplace(marketplaces[claudeMarketplace]);
+  if (current.autoUpdate === true) return;
+  marketplaces[claudeMarketplace] = { ...current, autoUpdate: true };
+  settings[key] = marketplaces;
+  await replace(target, JSON.stringify(settings, null, 2) + '\n', async () => {
+    if ((await readClaudeSettings(target)) !== original)
+      throw Error('Claude Code settings changed during setup. Run setup again.');
+  });
+}
+
+async function hasFullClaudePlugin() {
+  const { stdout } = await execute('claude', ['plugin', 'list', '--json'], { timeout: 8000 });
+  const installed: unknown = JSON.parse(stdout);
+  if (!Array.isArray(installed)) throw Error('Claude Code plugin inventory is unavailable.');
+  return installed.some((plugin: unknown) => jsonObject(plugin).id === fullClaudePlugin);
+}
+
 async function consent(providers: Provider[], origin: string): Promise<Provider[]> {
   const capability = randomBytes(32).toString('base64url');
   return new Promise((done, reject) => {
@@ -224,11 +324,12 @@ async function consent(providers: Provider[], origin: string): Promise<Provider[
           res.end(`<!doctype html><html lang="en"><meta charset="utf-8"><title>Relory setup</title>
 <h1>Connect your agents to Relory</h1><p>Relory server: <strong>${xml(origin)}</strong></p>
 <p>Choose the clients to connect. Relory stores your credential in macOS Keychain and checks for hook updates daily.</p>
+${providers.includes('claude') ? '<p>Selecting Claude Code also enables automatic plugin updates from the Relory marketplace.</p>' : ''}
 <form>${providers.map((provider) => `<p><label><input type="checkbox" name="provider" value="${provider}" checked> ${provider}</label></p>`).join('')}<button>Install Relory</button></form>
 <p role="status"></p><script nonce="${nonce}">const key=location.hash.slice(1);history.replaceState(null,'','/');
 document.querySelector('form').onsubmit=async (e)=>{e.preventDefault();const p=[...new FormData(e.target).values()];if(!p.length)return;
 const response=await fetch('/',{method:'POST',headers:{'x-relory-setup':key,'content-type':'application/json'},body:JSON.stringify(p)});
-document.querySelector('[role=status]').textContent=response.ok?'Continue in Terminal to see each client’s result.':'Setup expired. Rerun your command.';if(response.ok)e.target.remove();};</script></html>`);
+document.querySelector('[role=status]').textContent=response.ok?'Continue in Terminal to see each client’s result.':'Examplep expired. Rerun your command.';if(response.ok)e.target.remove();};</script></html>`);
           return;
         }
         const proof = req.headers['x-relory-setup'];
@@ -306,7 +407,7 @@ async function scheduleUpdate(root: string, origin: string) {
     await execute('/bin/launchctl', ['print', domain + '/' + launchLabel]);
   }
 }
-type PendingSetup = { username: string; proof: string; token: string };
+type PendingExamplep = { username: string; displayName?: string; proof: string; token: string };
 async function hasLiveManagedConnection(endpoint: string) {
   const connection = await loadNativeConnection(
     [endpoint],
@@ -350,15 +451,28 @@ async function awaitApproval(origin: string) {
     account,
     '-w',
   ]).catch(() => '');
-  let pending: PendingSetup;
+  let pending: PendingExamplep;
   if (saved) {
     pending = JSON.parse(Buffer.from(saved.trim(), 'base64url').toString());
   } else {
     const input = createInterface({ input: process.stdin, output: process.stdout });
-    const username = await input.question('Work username: ').finally(() => input.close());
-    if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,119}$/.test(username)) throw Error('Invalid username.');
+    const suggested = await execute('git', ['config', '--get', 'user.name'])
+      .then(({ stdout }) => stdout.trim())
+      .catch(() => '');
+    const namePattern = /^[\p{L}\p{M} .’'-]{1,80}$/u;
+    const example = namePattern.test(suggested) ? suggested : '';
+    const { username, displayName } = await (async () => {
+      const username = (await input.question('Work username: ')).trim();
+      if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,119}$/.test(username)) throw Error('Invalid username.');
+      const label = example ? `Display name [${example}]: ` : 'Display name: ';
+      const displayName = (await input.question(label)).trim() || example;
+      if (!namePattern.test(displayName))
+        throw Error('Enter a display name using letters and ordinary punctuation.');
+      return { username, displayName };
+    })().finally(() => input.close());
     pending = {
       username,
+      displayName,
       proof: randomBytes(32).toString('base64url'),
       token: 'ctx_' + randomBytes(32).toString('base64url'),
     };
@@ -384,6 +498,7 @@ async function awaitApproval(origin: string) {
     });
   const requested = await send('/enrollment/request', {
     username: pending.username,
+    ...(pending.displayName ? { display_name: pending.displayName } : {}),
     proof: pending.proof,
   });
   if (!requested.ok) throw Error('Could not submit access request.');
@@ -444,6 +559,23 @@ async function install(root: string, origin: string, code?: string, requestAcces
   }
   if (!available.length) throw Error('Install a supported agent first.');
   const selected = await consent(available, origin);
+  const claude = selected.includes('claude')
+    ? await hasFullClaudePlugin()
+        .then((installed) => ({ installed }))
+        .catch(() => undefined)
+    : undefined;
+  const enableClaudeUpdates = () =>
+    enableClaudeMarketplaceUpdates(
+      process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'),
+      origin,
+    );
+  if (!code && selected.length === 1 && claude?.installed) {
+    await enableClaudeUpdates();
+    process.stdout.write(
+      'Relory marketplace auto-updates enabled for Claude Code. Start a new session.\n',
+    );
+    return;
+  }
   await refreshRuntime(root, origin);
   const prepared = await preparePackages(root, origin, process.execPath);
   const endpoint = origin + '/mcp';
@@ -478,16 +610,22 @@ async function install(root: string, origin: string, code?: string, requestAcces
   for (const provider of selected) {
     try {
       const path = join(root, provider);
-      if (provider === 'claude')
-        await run(provider, [
-          'plugin',
-          'install',
-          'relory-inbox',
-          '--marketplace',
-          path,
-          '--scope',
-          'user',
-        ]);
+      if (provider === 'claude') {
+        if (!claude) throw Error('Claude Code plugin inventory is unavailable.');
+        if (!claude.installed) {
+          await run(provider, [
+            'plugin',
+            'install',
+            'relory-inbox',
+            '--marketplace',
+            path,
+            '--scope',
+            'user',
+          ]);
+        }
+        await enableClaudeUpdates();
+        process.stdout.write('Relory marketplace auto-updates enabled for Claude Code.\n');
+      }
       if (provider === 'codex') {
         await run(provider, ['plugin', 'marketplace', 'add', path]);
         await run(provider, ['plugin', 'add', 'relory-inbox@' + channel]);
@@ -530,13 +668,21 @@ async function main() {
   const root = join(managedHome, hash(Buffer.from(origin)).slice(0, 24));
   await mkdir(root, { recursive: true, mode: 0o700 });
   await assertPrivateDirectory(root);
-  if (mode === 'update') await refreshRuntime(root, origin);
-  else if (mode === 'install' && code) await install(root, origin, code);
+  if (mode === 'update') {
+    await refreshRuntime(root, origin);
+    if ((await renewManagedConnection(origin)) === 'renewed')
+      process.stdout.write('Relory connection renewed.\n');
+  } else if (mode === 'install' && code) await install(root, origin, code);
   else if (mode === 'request') await install(root, origin, undefined, true);
   else if (mode === 'repair') await install(root, origin);
   else throw Error('Use the setup command from People & agents.');
 }
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url))
+// macOS hands the bootstrap a path under /var or /tmp, while Node resolves
+// those symlinks before setting import.meta.url.
+if (
+  process.argv[1] &&
+  (await realpath(process.argv[1]).catch(() => undefined)) === fileURLToPath(import.meta.url)
+)
   void main().catch(() => {
     process.stderr.write(
       'Relory setup or update did not complete. Check the invite, connection, and macOS Keychain.\n',

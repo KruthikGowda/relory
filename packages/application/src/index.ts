@@ -1,5 +1,8 @@
+import { deriveCredentialSuccessor } from '../../domain/src/credential-renewal.js';
+import { DirectCompose } from './direct-compose.js';
 import { CredentialControl, credentialIssueSchema } from './credential-control.js';
 import { AccessRequests } from './access-requests.js';
+import { HandoffActionGate } from './handoff-action-gate.js';
 import { z } from 'zod';
 import { OrganizationAccess, type OrganizationPrincipal } from './organization-access.js';
 import {
@@ -7,11 +10,7 @@ import {
   ticketThreadReadSchema,
   ticketThreadWriteSchema,
 } from './ticket-threads.js';
-import {
-  DirectHandoffs,
-  directHandoffActionSchema,
-  directHandoffReadSchema,
-} from './direct-handoffs.js';
+import { DirectHandoffs, directHandoffActionSchema } from './direct-handoffs.js';
 import { randomUUID, randomBytes, createHash, createHmac } from 'node:crypto';
 import * as ts from 'typescript';
 import { parseDocument } from 'yaml';
@@ -25,6 +24,8 @@ import {
   type SourcePathRemoval,
   type Search,
   type Explore,
+  type Inventory,
+  type InventorySnapshot,
   type GetContext,
   type Work,
   type ReviewQueue,
@@ -65,12 +66,31 @@ const recordSelect = `SELECT r.id,r.project_id,r.kind,r.state,r.audience,r.curre
   LEFT JOIN LATERAL app.context_provenance(r.id) cp ON true`;
 const searchRank = (
   pathQueryParameter: number,
+  identifierParameter: number,
 ) => `(ts_rank(v.search_vector,plainto_tsquery('english',$1)) +
   ts_rank(v.search_vector_code,plainto_tsquery('simple',lower($1))) +
   35 * ts_rank(v.search_vector_path,to_tsquery('simple',$${pathQueryParameter})) +
   ts_rank(to_tsvector('simple',lower(coalesce(v.declared_repository_ref,'') || ' ' ||
     coalesce(v.declared_branch,'') || ' ' || coalesce(v.declared_commit_sha,'') || ' ' ||
-    coalesce(v.declared_migration_id,''))),plainto_tsquery('simple',lower($1))))`;
+    coalesce(v.declared_migration_id,''))),plainto_tsquery('simple',lower($1))) +
+  coalesce((SELECT sum(CASE
+    WHEN strpos(' ' || regexp_replace(v.title,'[^[:alnum:]_]+',' ','g') || ' ',' ' || ident || ' ')>0 THEN 4.0
+    WHEN strpos(' ' || regexp_replace(v.content,'[^[:alnum:]_]+',' ','g') || ' ',' ' || ident || ' ')>0 THEN 2.0
+    ELSE 0 END)::real FROM unnest($${identifierParameter}::text[]) AS identifiers(ident)),0)::real)::real`;
+
+// Preserve spelling and word boundaries for code symbols.
+function technicalIdentifiers(query: string): string[] {
+  return [...new Set(query.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [])]
+    .filter(
+      (word) =>
+        word.length >= 4 &&
+        word.length <= 128 &&
+        (/[a-z][A-Z]/.test(word) ||
+          /[A-Za-z]_[A-Za-z0-9]/.test(word) ||
+          /[A-Za-z][0-9]/.test(word)),
+    )
+    .slice(0, 16);
+}
 const titleMatch = (queryParameter: number) =>
   `(strpos(lower(v.title),lower($${queryParameter}::text))>0)`;
 const recordSearchSelect = (
@@ -80,6 +100,7 @@ const recordSearchSelect = (
   conceptQueryParameter: number,
   kindsParameter: number,
   pathsParameter: number | null,
+  identifierParameter: number,
 ) => `WITH matched_versions AS MATERIALIZED (
   SELECT record_id,version FROM app.search_record_ids(
     $1,$${asOfParameter}::timestamptz,$${conceptQueryParameter}::text,
@@ -87,7 +108,7 @@ const recordSearchSelect = (
   )
 )
 SELECT ${titleMatch(titleQueryParameter)} AS title_match,
-  ${searchRank(pathQueryParameter)} AS result_rank,r.id,r.project_id,r.kind,v.state,r.audience,r.current_version,
+  ${searchRank(pathQueryParameter, identifierParameter)} AS result_rank,r.id,r.project_id,r.kind,v.state,r.audience,r.current_version,
   r.expires_at,r.restricted,v.version,v.title,v.content,v.paths,v.created_at,v.valid_from,v.valid_until,
   r.supersedes_record_id,r.supersedes_version,
   v.declared_repository_ref,v.declared_branch,v.declared_commit_sha,v.declared_migration_id,
@@ -168,7 +189,7 @@ function normalizedHeading(value: string): string {
 function searchTerms(query: string): string {
   // Match the persisted search_vector_code tokenization (migration 035).
   // Splitting acronym-to-word boundaries only on this side loses exact
-  // identifiers such as ReloryAutoRetailCodex, even when the record exists.
+  // identifiers such as ReloryAutoPORTALcodex, even when the record exists.
   return query.normalize('NFKC').replace(/([a-z0-9])([A-Z])/g, '$1 $2');
 }
 
@@ -561,6 +582,7 @@ export class ContextService {
     private readonly db: Database,
     private readonly accessTokenVerifier?: AccessTokenVerifier,
     private readonly publicUrl?: string,
+    private readonly directComposeOrigin?: string,
   ) {}
 
   private lifecycleCoordinator(): LifecycleCoordinator {
@@ -643,6 +665,9 @@ export class ContextService {
   async listAccessRequests() {
     return new AccessRequests(this.db).list();
   }
+  async listOnboardingTeams() {
+    return new AccessRequests(this.db).listTeams();
+  }
   async requestAccess(raw: unknown) {
     return new AccessRequests(this.db).request(raw);
   }
@@ -699,21 +724,92 @@ export class ContextService {
   async authenticateOrganization(header: string | undefined) {
     return new OrganizationAccess(this.db).authenticate(header);
   }
+  async renewOrganizationCredential(
+    p: OrganizationPrincipal,
+    authorization: unknown,
+    nonce: string,
+  ) {
+    const parsed = z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .parse(nonce);
+    const header = z
+      .string()
+      .regex(/^Bearer ctx_[A-Za-z0-9_-]{43}$/)
+      .parse(authorization);
+    const digest = tokenDigest(deriveCredentialSuccessor(header.slice(7), parsed));
+    const result = await this.db.query(
+      'SELECT app.renew_organization_credential($1,$2,$3) AS renewal',
+      [p.credentialId, randomUUID(), digest],
+    );
+    return result.rows[0]?.renewal;
+  }
+
   async organizationProjects(p: OrganizationPrincipal, after?: string) {
     return new OrganizationAccess(this.db).list(p, after);
   }
   async organizationProject(p: OrganizationPrincipal, input: Record<string, unknown>) {
     return new OrganizationAccess(this.db).resolve(p, input);
   }
+  async sendToTeammate(p: OrganizationPrincipal, raw: unknown) {
+    return new DirectHandoffs(this.db).sendNamed(p, raw);
+  }
+
+  async handoffObserverAvailable(p: OrganizationPrincipal) {
+    const { rows } = await this.db.query('SELECT app.handoff_observer_available($1) AS available', [
+      p.credentialId,
+    ]);
+    return rows[0]?.available === true;
+  }
+
+  async handoffProgress(p: OrganizationPrincipal, input: unknown) {
+    return new DirectHandoffs(this.db).progress(p, input);
+  }
+
+  async directComposeAvailable(p: OrganizationPrincipal) {
+    return Boolean(this.directComposeOrigin) && new DirectCompose(this.db).available(p);
+  }
+
+  async openDirectCompose(p: OrganizationPrincipal, input: unknown) {
+    if (!this.directComposeOrigin) throw new AppError('SERVICE_UNAVAILABLE', 503);
+    return new DirectCompose(this.db).open(p, input, this.directComposeOrigin);
+  }
+
+  async directComposeInfo(input: unknown) {
+    return new DirectCompose(this.db).info(input);
+  }
+
+  async sendDirectCompose(input: unknown) {
+    return new DirectCompose(this.db).send(input);
+  }
+
+  async sendHandoffDocument(p: OrganizationPrincipal, input: unknown) {
+    return new DirectHandoffs(this.db).sendDocument(p, input);
+  }
+
+  async handoffActionGateAvailable(p: OrganizationPrincipal) {
+    return new HandoffActionGate(this.db).available(p);
+  }
+  async proposeHandoffAction(p: OrganizationPrincipal, input: unknown) {
+    return new HandoffActionGate(this.db).propose(p, input);
+  }
+  async readHandoffActionResource(p: OrganizationPrincipal, input: unknown) {
+    return new HandoffActionGate(this.db).read(p, input);
+  }
+  async reviewHandoffAction(input: unknown) {
+    return new HandoffActionGate(this.db).review(input);
+  }
   async directHandoffAvailable(p: OrganizationPrincipal) {
     return (await new DirectHandoffs(this.db).read(p, 'available')).available === true;
   }
-  async directHandoffNotice(p: OrganizationPrincipal) {
-    return new DirectHandoffs(this.db).notice(p);
+  async handoffPromptRouting(p: OrganizationPrincipal, host: unknown, project?: string) {
+    return new DirectHandoffs(this.db).prompt(p, host, project);
+  }
+  async handoffFocus(p: OrganizationPrincipal, input: unknown) {
+    return new DirectHandoffs(this.db).focus(p, input);
   }
   async directHandoffRead(p: OrganizationPrincipal, input: unknown) {
-    const { view, before } = directHandoffReadSchema.parse(input);
-    return new DirectHandoffs(this.db).read(p, view, before);
+    return new DirectHandoffs(this.db).scopedRead(p, input);
   }
   async directHandoffAction(p: OrganizationPrincipal, input: unknown) {
     return new DirectHandoffs(this.db).act(p, directHandoffActionSchema.parse(input));
@@ -890,6 +986,72 @@ export class ContextService {
       }
       if (candidates.rows.length && !results.length) throw new AppError('RESPONSE_LIMIT', 422);
       return response(results, candidates.rows.length > results.length);
+    });
+  }
+
+  /** Project-local, metadata-only inventory. Pages must share a live revision and epoch. */
+  async inventory(p: Principal, input: Inventory): Promise<Row> {
+    requireScope(p, 'context:read');
+    if (p.sourcePublisher) throw new AppError('FORBIDDEN', 403);
+    return this.db.transaction(p, async (sql) => {
+      const stamp = async () =>
+        first(
+          (
+            await sql.query(
+              'SELECT app.project_revision() AS revision,app.feed_epoch() AS epoch,clock_timestamp() AS now',
+            )
+          ).rows,
+        );
+      const start = await stamp();
+      if (start.revision == null) throw new AppError('FORBIDDEN', 403);
+      const snapshot = input.snapshot ?? {
+        revision: String(start.revision),
+        epoch: String(start.epoch),
+        at: new Date(start.now as string | Date).toISOString(),
+      };
+      const age = new Date(start.now as string | Date).getTime() - Date.parse(snapshot.at);
+      if (
+        snapshot.revision !== String(start.revision) ||
+        snapshot.epoch !== String(start.epoch) ||
+        !Number.isFinite(age) ||
+        age < 0 ||
+        age > 15 * 60_000
+      )
+        throw new AppError('INVENTORY_STALE', 409);
+      const limit = input.limit ?? 100;
+      const rows = (
+        await sql.query(
+          `SELECT r.id,r.project_id,r.current_version AS version
+           FROM app.records r
+           JOIN app.record_versions v ON v.record_id=r.id AND v.version=r.current_version
+           JOIN LATERAL app.context_provenance(r.id) cp
+             ON cp.provider_project_id=r.project_id AND cp.source_backed=false
+           WHERE r.organization_id=$1 AND r.project_id=$2 AND NOT r.restricted
+             AND r.state IN ('proposed','accepted') AND r.expires_at>clock_timestamp()
+             AND v.valid_from<=$4::timestamptz AND v.valid_from<=clock_timestamp()
+             AND (v.valid_until IS NULL OR
+               (v.valid_until>$4::timestamptz AND v.valid_until>clock_timestamp()))
+             AND ($3::uuid IS NULL OR r.id>$3)
+           ORDER BY r.id LIMIT $5`,
+          [p.organizationId, p.projectId, input.after ?? null, snapshot.at, limit + 1],
+        )
+      ).rows;
+      const end = await stamp();
+      if (
+        end.revision == null ||
+        String(end.revision) !== snapshot.revision ||
+        String(end.epoch) !== snapshot.epoch
+      )
+        throw new AppError('INVENTORY_STALE', 409);
+      const records = rows.slice(0, limit);
+      const hasMore = rows.length > records.length;
+      return {
+        organization_id: p.organizationId,
+        records,
+        snapshot,
+        has_more: hasMore,
+        ...(hasMore ? { next_after: records.at(-1)!.id } : {}),
+      };
     });
   }
 
@@ -1125,7 +1287,7 @@ export class ContextService {
     const conceptQuery = conceptSearchQuery(input.query);
     const pathQuery = pathSearchQuery(input.query);
     const result = await sql.query(
-      `${recordSearchSelect(7, 8, 9, 10, 2, null)}
+      `${recordSearchSelect(7, 8, 9, 10, 2, null, 12)}
         WHERE r.state NOT IN ('revoked','superseded')
         AND r.organization_id=$5
         AND r.project_id=ANY($6::uuid[])
@@ -1145,7 +1307,7 @@ export class ContextService {
               OR left(requested.path,length(stored.path)+1)=stored.path || '/'
           ) THEN 1 ELSE 0 END DESC,
           ${titleMatch(7)} DESC,
-          ${searchRank(8)} DESC,r.id LIMIT $3`,
+          ${searchRank(8, 12)} DESC,r.id LIMIT $3`,
       [
         query,
         input.kinds ?? null,
@@ -1158,6 +1320,7 @@ export class ContextService {
         input.as_of ?? new Date().toISOString(),
         conceptQuery,
         nativeCompleteBytes ?? null,
+        technicalIdentifiers(input.query),
       ],
     );
     const results: Row[] = [];
@@ -1223,11 +1386,15 @@ export class ContextService {
     const normalizedPaths = input.paths?.length ? [...new Set(input.paths)].sort() : [];
     const conceptQuery = conceptSearchQuery(input.query);
     const pathQuery = pathSearchQuery(input.query);
-    const filterHash = canonicalHash({
+    const filter = {
       query: input.query,
       kinds: input.kinds ?? null,
       ...(normalizedPaths.length ? { paths: normalizedPaths } : {}),
-    });
+    };
+    const identifiers = technicalIdentifiers(input.query);
+    const filterHash = canonicalHash(
+      identifiers.length ? { ...filter, ranking_version: 1 } : filter,
+    );
     const projectIds = await searchProjectIds(sql);
     let prior: Row | undefined;
     if (input.cursor) {
@@ -1240,7 +1407,11 @@ export class ContextService {
         )
       ).rows[0];
       if (!prior) throw new AppError('SEARCH_CURSOR_EXPIRED', 409);
-      if (prior.query_hash !== filterHash) throw new AppError('SEARCH_CURSOR_MISMATCH', 409);
+      if (prior.query_hash !== filterHash) {
+        if (identifiers.length && prior.query_hash === canonicalHash(filter))
+          throw new AppError('SEARCH_CURSOR_STALE', 409);
+        throw new AppError('SEARCH_CURSOR_MISMATCH', 409);
+      }
       if (
         input.as_of &&
         new Date(input.as_of).getTime() !== new Date(String(prior.as_of)).getTime()
@@ -1251,7 +1422,7 @@ export class ContextService {
     }
     const asOf = prior?.as_of ?? input.as_of ?? new Date().toISOString();
     const result = await sql.query(
-      `${recordSearchSelect(9, 11, 12, 13, 2, 10)}
+      `${recordSearchSelect(9, 11, 12, 13, 2, 10, 14)}
         WHERE r.state NOT IN ('revoked','superseded')
           AND r.organization_id=$7
           AND r.project_id=ANY($8::uuid[])
@@ -1269,9 +1440,9 @@ export class ContextService {
           AND ($6::uuid IS NULL OR
             ${titleMatch(9)} < $4::boolean OR
             (${titleMatch(9)} = $4::boolean
-              AND ${searchRank(11)} < $5::real) OR
+              AND ${searchRank(11, 14)} < $5::real) OR
             (${titleMatch(9)} = $4::boolean
-              AND ${searchRank(11)} = $5::real
+              AND ${searchRank(11, 14)} = $5::real
               AND r.id > $6::uuid))
         ORDER BY title_match DESC,result_rank DESC,r.id LIMIT $3`,
       [
@@ -1288,6 +1459,7 @@ export class ContextService {
         pathQuery,
         asOf,
         conceptQuery,
+        identifiers,
       ],
     );
     const results: Row[] = [];
@@ -1404,18 +1576,61 @@ export class ContextService {
       max_bytes: number;
     },
     discoveryScope?: 'project' | 'authorized_projects',
+    inventorySnapshot?: InventorySnapshot,
   ): Promise<Row> {
     requireScope(p, 'context:read');
+    if (
+      inventorySnapshot &&
+      (p.sourcePublisher ||
+        discoveryScope === 'authorized_projects' ||
+        version !== undefined ||
+        section)
+    )
+      throw new AppError('FORBIDDEN', 403);
     return this.db.transaction(p, async (sql) => {
       if (discoveryScope === 'authorized_projects') await this.enableExploration(p, sql);
+      const checkSnapshot = async () => {
+        if (!inventorySnapshot) return;
+        const stamp = first(
+          (
+            await sql.query(
+              'SELECT app.project_revision() AS revision,app.feed_epoch() AS epoch,clock_timestamp() AS now',
+            )
+          ).rows,
+        );
+        const age =
+          new Date(stamp.now as string | Date).getTime() - Date.parse(inventorySnapshot.at);
+        if (
+          stamp.revision == null ||
+          String(stamp.revision) !== inventorySnapshot.revision ||
+          String(stamp.epoch) !== inventorySnapshot.epoch ||
+          !Number.isFinite(age) ||
+          age < 0 ||
+          age > 15 * 60_000
+        )
+          throw new AppError('INVENTORY_STALE', 409);
+      };
+      await checkSnapshot();
       const row = first(
         (
           await sql.query(
-            `${recordSelect} WHERE r.id=$1 AND r.state NOT IN ('revoked','superseded')`,
-            [id],
+            `${recordSelect} WHERE r.id=$1 AND r.state NOT IN ('revoked','superseded')
+             AND (NOT $2::boolean OR (
+               r.project_id=$3 AND NOT r.restricted AND cp.source_backed=false
+               AND r.expires_at>clock_timestamp() AND v.valid_from<=clock_timestamp()
+               AND v.valid_from<=$4::timestamptz
+               AND (v.valid_until IS NULL OR
+                 (v.valid_until>clock_timestamp() AND v.valid_until>$4::timestamptz))
+             ))`,
+            [id, Boolean(inventorySnapshot), p.projectId, inventorySnapshot?.at ?? null],
           )
         ).rows,
       );
+      if (inventorySnapshot) {
+        if (row.project_id !== p.projectId || row.restricted || row.source_backed !== false)
+          throw new AppError('NOT_FOUND', 404);
+        await checkSnapshot();
+      }
       if (version !== undefined && Number(row.version) !== version) {
         const historic = first(
           (

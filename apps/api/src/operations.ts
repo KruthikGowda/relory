@@ -3,6 +3,7 @@ import {
   AppError,
   searchSchema,
   exploreSchema,
+  inventorySchema,
   getContextSchema,
   startTaskSchema,
   readSchema,
@@ -28,6 +29,7 @@ export const toolSchemas = {
   context_hook: contextHookSchema,
   complete_task: completeTaskSchema,
   explore_context: exploreSchema,
+  context_inventory: inventorySchema,
   get_context: getContextSchema,
   start_task: startTaskSchema,
   search_context: searchSchema,
@@ -87,12 +89,22 @@ async function dispatch(
       case 'explore_context':
         result = await service.explore(p, exploreSchema.parse(input));
         break;
+      case 'context_inventory':
+        result = await service.inventory(p, inventorySchema.parse(input));
+        break;
       case 'search_context':
         result = await service.search(p, searchSchema.parse(input));
         break;
       case 'read_context': {
         const x = readSchema.parse(input);
-        result = await service.read(p, x.id, x.version, x.section, x.discovery_scope);
+        result = await service.read(
+          p,
+          x.id,
+          x.version,
+          x.section,
+          x.discovery_scope,
+          x.inventory_snapshot,
+        );
         if (x.discovery_scope === 'authorized_projects')
           result = {
             ...result,

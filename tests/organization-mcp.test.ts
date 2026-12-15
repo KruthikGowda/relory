@@ -397,3 +397,42 @@ test('connection alone supplies bounded proactive workflow guidance with a hook-
   expect(guide.connection_only).toContain('does not register lifecycle hooks');
   expect(guide.lifecycle.complete).toContain('manage_work');
 });
+
+test('organization MCP serves the Obsidian inventory and snapshot-bound read', async () => {
+  const proposal = value(
+    await invoke('propose_context', {
+      project: f.project,
+      idempotency_key: randomUUID(),
+      kind: 'observation',
+      title: 'Managed note fixture',
+      content: 'The cache uses the project revision.',
+      paths: [],
+    }),
+  );
+  const inventory = value(await invoke('context_inventory', { project: f.project }));
+  expect(inventory).toMatchObject({
+    status: 'ok',
+    organization_id: f.org,
+    records: expect.arrayContaining([
+      expect.objectContaining({ id: proposal.id, project_id: f.project }),
+    ]),
+  });
+  const read = value(
+    await invoke('read_context', {
+      project: f.project,
+      id: proposal.id,
+      inventory_snapshot: inventory.snapshot,
+    }),
+  );
+  expect(read).toMatchObject({
+    status: 'ok',
+    id: proposal.id,
+    content: 'The cache uses the project revision.',
+  });
+  const wrongProject = await invoke('read_context', {
+    project: f.unrelated,
+    id: proposal.id,
+    inventory_snapshot: inventory.snapshot,
+  });
+  expect(wrongProject.isError).toBe(true);
+});

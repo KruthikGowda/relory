@@ -71,14 +71,6 @@ select:focus-visible {
   letter-spacing: -1px;
   color: #fff;
 }
-.brand small {
-  display: block;
-  margin-top: 8px;
-  font-size: 8px;
-  font-weight: 500;
-  letter-spacing: 2.8px;
-  color: #9cb7ab;
-}
 .icon {
   flex-shrink: 0;
   vertical-align: middle;

@@ -5,6 +5,8 @@ const dashboardAssets = new Set([
   '/relory-setup.mjs',
   '/relory-runtime.mjs',
   '/relory-runtime.json',
+  '/admin/direct-compose',
+  '/admin/direct-compose.js',
   '/',
   '/favicon.ico',
   '/favicon.svg',
@@ -96,6 +98,8 @@ export function buildPublicGateway(
       const adminWrite =
         req.method === 'POST' &&
         ([
+          '/admin/direct-compose/info',
+          '/admin/direct-compose/send',
           '/admin/login',
           '/admin/logout',
           '/admin/credentials',
@@ -123,7 +127,7 @@ export function buildPublicGateway(
         send(res, 415, 'UNSUPPORTED_ENCODING');
         return;
       }
-      const limit = consoleRoute ? 1024 : 32768;
+      const limit = url === '/admin/direct-compose/send' ? 20000 : consoleRoute ? 1024 : 32768;
       if (Number(req.headers['content-length'] ?? 0) > limit) {
         send(res, 413, 'REQUEST_TOO_LARGE');
         return;

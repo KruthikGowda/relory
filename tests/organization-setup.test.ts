@@ -77,7 +77,7 @@ afterAll(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 test('portable organization installer preflights real MCP, preserves global settings and installs one root connection', async () => {
-  const home = join(directory, 'home');
+  const home = join(directory, 'relory-vitest-installer-home');
   await mkdir(home, { mode: 0o700 });
   await mkdir(join(home, '.claude'), { mode: 0o700 });
   const settings = join(home, '.claude/settings.json');
@@ -85,18 +85,22 @@ test('portable organization installer preflights real MCP, preserves global sett
   const state = join(directory, 'client.json');
   const env = {
     ...process.env,
-    HOME: home,
+    RELORY_TEST_PRIVATE_HOME: home,
     PATH: join(directory, 'bin') + ':' + process.env.PATH,
     RELORY_TEST_STATE: state,
   };
-  const dry = await run(process.execPath, [join(directory, 'setup.mjs'), credential, '--dry-run'], {
-    env,
-  });
+  const setupArgs = [
+    '--import',
+    new URL('./isolated-home.mjs', import.meta.url).href,
+    join(directory, 'setup.mjs'),
+    credential,
+  ];
+  const dry = await run(process.execPath, [...setupArgs, '--dry-run'], { env });
   expect(dry.stdout).toContain('passed');
   expect(dry.stdout + dry.stderr).not.toContain(token);
   expect(JSON.parse(await readFile(settings, 'utf8'))).toEqual({ theme: 'dark' });
   await expect(stat(state)).rejects.toThrow();
-  await run(process.execPath, [join(directory, 'setup.mjs'), credential], { env });
+  await run(process.execPath, setupArgs, { env });
   const config = JSON.parse(await readFile(state, 'utf8'));
   expect(config.url).toBe('http://127.0.0.1:3189/mcp');
   expect(config.headers).toBeUndefined();
@@ -106,8 +110,6 @@ test('portable organization installer preflights real MCP, preserves global sett
   expect(installed.hooks.UserPromptSubmit[0].hooks[0].type).toBe('command');
   expect(installed.hooks.Stop[0].hooks[0].type).toBe('command');
   const before = await readFile(settings, 'utf8');
-  await expect(
-    run(process.execPath, [join(directory, 'setup.mjs'), credential, '--dry-run'], { env }),
-  ).rejects.toThrow();
+  await expect(run(process.execPath, [...setupArgs, '--dry-run'], { env })).rejects.toThrow();
   expect(await readFile(settings, 'utf8')).toBe(before);
 });

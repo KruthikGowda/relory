@@ -33,6 +33,7 @@ test('operator snapshot exposes named identities only within its organization, n
     );
     const snapshot = await collectAdminSnapshot(f.owner, f.org);
     expect(snapshot.organization_name).toBe('Example org');
+    expect(snapshot.coverage).toEqual({ records_truncated: false, events_truncated: false });
     expect(snapshot.memory_totals).toEqual([
       expect.objectContaining({ project_id: f.project, active: 1, proposed: 1, added_week: 1 }),
     ]);
@@ -124,7 +125,7 @@ test('graph labels use real names and retain technical identity separately', () 
     details: { id: 'project' },
   });
   data.users![0]!.display_name = null;
-  expect(userName(data, 'owner')).toBe('Pilot maintainer 1');
+  expect(userName(data, 'owner')).toBe('Maintainer 1');
   data.users![0]!.username = 'gitlab-user';
   expect(userName(data, 'owner')).toBe('gitlab-user');
 });

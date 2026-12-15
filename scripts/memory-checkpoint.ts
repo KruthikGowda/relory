@@ -178,7 +178,7 @@ export async function deliverCheckpoint(
   endpoint: URL,
   token: string,
   organization: boolean,
-  options: { outboxDirectory?: string; quietBacklog?: boolean },
+  options: { outboxDirectory?: string; quietBacklog?: boolean; currentOnly?: boolean },
   deadline = performance.now() + (organization && endpoint.protocol === 'https:' ? 1300 : 800),
 ) {
   const signal = () => AbortSignal.timeout(Math.max(1, Math.ceil(deadline - performance.now())));
@@ -240,6 +240,7 @@ export async function deliverCheckpoint(
       identity: canonicalHash({ endpoint: endpoint.href, credential: token }),
       ...(options.outboxDirectory ? { directory: options.outboxDirectory } : {}),
       timeoutMs: Math.max(1, deadline - performance.now()),
+      ...(options.currentOnly ? { currentOnly: true } : {}),
       post: (item, signal) =>
         postCheckpoint(item, item.harness, new URL(endpoint), token, organization, signal),
     });

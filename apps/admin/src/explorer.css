@@ -44,14 +44,6 @@
   margin-top: 5px;
   color: #728779;
 }
-.view-number {
-  position: absolute;
-  right: 10px;
-  top: 8px;
-  font-size: 8px;
-  font-weight: 500;
-  opacity: 0.65;
-}
 .explorer-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 265px;
@@ -103,23 +95,6 @@
 }
 .expanded .graph-canvas {
   height: 750px;
-}
-.graph-watermark {
-  position: absolute;
-  pointer-events: none;
-  bottom: 20px;
-  right: 18px;
-  color: #82ab8c38;
-  font-size: 25px;
-  letter-spacing: -1px;
-  font-weight: 550;
-}
-.graph-watermark span {
-  display: block;
-  font-size: 7px;
-  letter-spacing: 2px;
-  margin-top: 3px;
-  font-weight: 400;
 }
 .canvas-caption {
   min-height: 46px;
@@ -304,27 +279,6 @@
   font-size: 10px;
   outline-offset: 6px;
 }
-.inspector-art {
-  position: relative;
-  height: 158px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #8daa8d;
-}
-.inspector-art span {
-  position: absolute;
-  width: 108px;
-  height: 108px;
-  border: 1px dashed #d9e5d2;
-  border-radius: 50%;
-}
-.inspector-art span:nth-child(2) {
-  width: 150px;
-  height: 150px;
-  border-style: solid;
-  border-color: #e9efe3;
-}
 .inspector h3 {
   font-size: 24px;
   line-height: 1.3;
@@ -503,20 +457,6 @@
     border-left: 0;
     border-top: 1px solid #dce5d9;
   }
-  .inspector-art {
-    height: 85px;
-    float: left;
-    width: 140px;
-    margin-right: 15px;
-  }
-  .inspector-art span {
-    width: 72px;
-    height: 72px;
-  }
-  .inspector-art span:nth-child(2) {
-    width: 98px;
-    height: 98px;
-  }
   .node-counts {
     display: flex;
     gap: 24px;
@@ -557,13 +497,6 @@
   .canvas-caption {
     padding: 12px;
     line-height: 1.6;
-  }
-  .inspector-art {
-    display: none;
-  }
-  .graph-watermark {
-    bottom: 95px;
-    font-size: 20px;
   }
   .node-counts {
     gap: 16px;

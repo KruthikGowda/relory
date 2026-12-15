@@ -212,6 +212,25 @@ test('dedicated organization-bound control role issues/revokes named tokens with
         'https://pilot.example.test/mcp',
       ),
     ).rejects.toMatchObject({ code: 'SENSITIVE_CONTENT_DETECTED' });
+    const team = randomUUID();
+    const otherTeam = randomUUID();
+    for (const [id, org, slug, label] of [
+      [team, f.org, 'empty-team', 'Empty Team'],
+      [otherTeam, f.otherOrg, 'different-org', 'Different Org'],
+    ]) {
+      await f.owner.query(
+        `WITH stream AS (
+          INSERT INTO app.handoff_workstreams(organization_id,slug,label) VALUES($1,$2,$3) RETURNING id
+         ) INSERT INTO app.handoff_teams(id,organization_id,slug,label,default_workstream_id)
+           SELECT $4,$1,$2,$3,id FROM stream`,
+        [org, slug, label, id],
+      );
+    }
+    expect(await control.listOnboardingTeams()).toEqual([{ id: team, label: 'Empty Team' }]);
+    await expect(f.db.query('SELECT * FROM app.control_onboarding_teams()')).rejects.toThrow();
+    await expect(
+      db.query('SELECT app.control_claim_access_without_team(NULL,NULL,NULL)'),
+    ).rejects.toThrow();
     const proof = randomBytes(32).toString('base64url');
     const pending = await control.requestAccess({ username: 'approval-fixture', proof });
     expect(await control.requestAccess({ username: 'approval-fixture', proof })).toEqual(pending);
@@ -250,7 +269,26 @@ test('dedicated organization-bound control role issues/revokes named tokens with
       'UPDATE app.control_login_bindings SET organization_id=$1 WHERE login_role=$2',
       [f.org, login],
     );
-    expect(await control.decideAccess(decision)).toEqual({ decided: true });
+    await expect(control.decideAccess({ ...decision, team_id: otherTeam })).rejects.toMatchObject({
+      code: 'TEAM_UNAVAILABLE',
+    });
+    expect(await control.claimAccess(claim)).toEqual({ state: 'pending' });
+    await expect(
+      control.requestAccess({ username: 'approval-fixture', proof, team_id: team }),
+    ).rejects.toThrow();
+    expect(await control.decideAccess({ ...decision, team_id: team })).toEqual({ decided: true });
+    expect(
+      (await control.listAccessRequests()).find((row) => (row as { id: string }).id === pending.id),
+    ).toMatchObject({ state: 'approved', team_id: team });
+    expect(
+      (
+        await f.owner.query('SELECT subject_id FROM app.handoff_team_members WHERE team_id=$1', [
+          team,
+        ])
+      ).rows,
+    ).toEqual([]);
+    await expect(control.claimAccess({ ...claim, team_id: otherTeam })).rejects.toThrow();
+
     await expect(api.authenticateOrganization(`Bearer ${applicantToken}`)).rejects.toMatchObject({
       code: 'UNAUTHENTICATED',
     });
@@ -270,6 +308,18 @@ test('dedicated organization-bound control role issues/revokes named tokens with
         ])
       ).rows,
     ).toEqual([{ project_id: f.project }]);
+    expect(
+      (
+        await f.owner.query(
+          'SELECT team_id,subject_id FROM app.handoff_team_members WHERE team_id=$1',
+          [team],
+        )
+      ).rows,
+    ).toEqual([{ team_id: team, subject_id: approved.subjectId }]);
+    expect(
+      (await f.owner.query('SELECT route_id FROM app.handoff_team_routes WHERE team_id=$1', [team]))
+        .rows,
+    ).toEqual([]);
     const declined = await control.requestAccess({
       username: 'declined-fixture',
       proof: 'b'.repeat(43),

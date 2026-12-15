@@ -51,6 +51,7 @@ const gitlabPushSchema = z.object({
 export interface AppOptions {
   db: Database;
   publicUrl: string;
+  directComposeOrigin?: string;
   allowedOrigins?: string[];
   trustedProxyAddresses?: string[];
   rateLimitHmacKey?: Uint8Array;
@@ -89,7 +90,24 @@ export async function buildApp(options: AppOptions) {
     connectionTimeout: 10000,
     trustProxy: options.trustedProxyAddresses?.length ? options.trustedProxyAddresses : false,
   });
-  const service = new ContextService(options.db, options.accessTokenVerifier, publicUrl.origin);
+  const compose = options.directComposeOrigin ? new URL(options.directComposeOrigin) : undefined;
+  if (
+    compose &&
+    (compose.protocol !== 'https:' ||
+      compose.username ||
+      compose.password ||
+      compose.pathname !== '/' ||
+      compose.search ||
+      compose.hash)
+  ) {
+    throw new Error('RELORY_DIRECT_COMPOSE_ORIGIN must be an HTTPS origin');
+  }
+  const service = new ContextService(
+    options.db,
+    options.accessTokenVerifier,
+    publicUrl.origin,
+    compose?.origin,
+  );
   await app.register(helmet, {
     global: true,
     contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } },
@@ -203,7 +221,7 @@ export async function buildApp(options: AppOptions) {
   app.get('/health/live', async () => ({ status: 'ok' }));
   app.get('/health/ready', async (_request, reply) => {
     try {
-      const result = await options.db.query('SELECT app.health_ready_072() AS ready');
+      const result = await options.db.query('SELECT app.health_ready_083() AS ready');
       if (result.rows[0]?.ready !== true) throw new Error('Service not ready');
       return { status: 'ok' };
     } catch {

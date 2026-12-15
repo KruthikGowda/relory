@@ -61,7 +61,6 @@ export function TokenTree({
                 <Icon name="bot" size={18} />
                 <span>
                   <b>{family(h.client_family)}</b>
-                  <small>Client-reported</small>
                 </span>
               </span>
               <span className="harness-summary-end">
@@ -89,12 +88,13 @@ export function TokenTree({
             </span>
           ))}
         </div>
-        <p className="run-note">
-          Observed activity does not verify the human holding the token. Identity labels and GitLab
-          mappings do not grant permissions.
-        </p>
         {onRevoke && (
-          <button disabled={busy || revoked} onClick={() => onRevoke(c.id)}>
+          <button
+            className="danger-button"
+            disabled={busy || revoked}
+            onClick={() => onRevoke(c.id)}
+          >
+            <Icon name="revoke" size={16} />
             Revoke token
           </button>
         )}

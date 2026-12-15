@@ -23,7 +23,7 @@
     "hook:build": "tsx scripts/build-context-hook.ts --write",
     "hook:verify": "tsx scripts/build-context-hook.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "node scripts/test-isolated.mjs",
     "test:native-mcp": "node --import tsx scripts/verify-native-mcp.ts",
     "check": "npm run secrets:scan && npm run hook:verify && npm run format:check && npm run lint && npm run typecheck && npm test && npm run build && npm run build:migrator && npm run admin:build",
     "lint": "eslint .",

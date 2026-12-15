@@ -133,6 +133,20 @@ export async function captureProvenanceHeld(host: CaptureHost) {
   }
 }
 
+export async function firstPersistentCaptureHoldNotice(host: CaptureHost) {
+  try {
+    const path = await location(host, false);
+    const marker = await lstat(path + '.held');
+    if (!marker.isFile() || marker.isSymbolicLink() || marker.uid !== process.getuid?.())
+      return true;
+    const file = await open(path + '.stop-notice', 'wx', 0o600);
+    await file.close();
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'EEXIST';
+  }
+}
+
 export async function prepareSourceRead(host: CaptureHost, input: Record<string, unknown>) {
   let syntax: string | undefined;
   const plan = sourceReadPlan(host.cwd, input, 0, (code) => {

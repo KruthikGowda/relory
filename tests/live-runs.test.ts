@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { createElement, type ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { build } from 'esbuild';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Snapshot } from '../apps/admin/src/types.js';
@@ -11,6 +11,7 @@ let LiveRuns: ComponentType<{ data: Snapshot; project: string }>;
 beforeAll(async () => {
   // Exercise the real UI through its JSX build without changing the API's
   // NodeNext compiler boundary or importing test-only code into the app.
+  await mkdir(resolve('.local'), { recursive: true, mode: 0o700 });
   directory = await mkdtemp(resolve('.local/live-runs-render-'));
   const outfile = join(directory, 'component.mjs');
   await build({
@@ -63,7 +64,7 @@ test('missing run counters are unavailable, while measured zero tokens remain ze
   for (const data of [snapshot(null, false), snapshot(null)]) {
     const html = renderToStaticMarkup(createElement(LiveRuns, { data, project: '' }));
     expect(html.match(/<strong>Unavailable<\/strong>/g)).toHaveLength(2);
-    expect(html).toContain('Open Activity for project-wide MCP');
+    expect(html).toContain('<a href="#activity">View all project activity</a>');
   }
   const zero = renderToStaticMarkup(
     createElement(LiveRuns, {

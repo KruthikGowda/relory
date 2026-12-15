@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { open, lstat, realpath } from 'node:fs/promises';
 import { constants } from 'node:fs';
-import { resolve, sep } from 'node:path';
+import { basename, dirname, resolve, sep } from 'node:path';
 import { canonicalHash, normalizePaths } from '../packages/security/src/index.js';
 const run = promisify(execFile);
 export type WorkspaceBaseline = {
@@ -31,6 +31,29 @@ async function git(cwd: string, args: string[]) {
       { cwd, timeout: 700, maxBuffer: 512 * 1024, encoding: 'utf8' },
     )
   ).stdout;
+}
+export async function linkedWorktreeProjectRoot(cwd: string): Promise<string | undefined> {
+  try {
+    const [top, gitDir, commonDir] = (
+      await git(cwd, [
+        'rev-parse',
+        '--path-format=absolute',
+        '--show-toplevel',
+        '--git-dir',
+        '--git-common-dir',
+      ])
+    )
+      .trimEnd()
+      .split('\n');
+    if (!top || !gitDir || !commonDir || gitDir === commonDir || basename(commonDir) !== '.git')
+      return;
+    const main = await realpath(dirname(commonDir));
+    const linked = await realpath(top);
+    const entries = (await git(cwd, ['worktree', 'list', '--porcelain', '-z'])).split('\0');
+    if (entries[0] === `worktree ${main}` && entries.includes(`worktree ${linked}`)) return main;
+  } catch {
+    // An unavailable Git command must not affect prompt handling.
+  }
 }
 async function files(cwd: string, revision = '') {
   const [dirty, untracked, committed] = await Promise.all([
