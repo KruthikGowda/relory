@@ -14,7 +14,7 @@ import {
 
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const sessionId = /^[A-Za-z0-9_-]{8,128}$/;
+export const managedSessionId = /^[A-Za-z0-9_.:-]{8,200}$/;
 type Call = (name: string, args: Record<string, unknown>) => Promise<unknown>;
 type Hook = { cwd?: unknown; session_id?: unknown };
 type Proposal = {
@@ -83,10 +83,33 @@ export async function managedMemoryHook(
   call: Call,
   options: { directory?: string; consent?: typeof workspaceConsent } = {},
 ) {
-  if (typeof input.session_id !== 'string' || !sessionId.test(input.session_id)) return;
-  const workspace = await managedWorkspace(input.cwd);
-  if (!workspace || !(await (options.consent ?? workspaceConsent)(workspace.repository, identity)))
+  if (
+    input.session_id !== undefined &&
+    (typeof input.session_id !== 'string' || !managedSessionId.test(input.session_id))
+  )
     return;
+  const workspace = await managedWorkspace(input.cwd);
+  if (
+    !workspace ||
+    !(await (options.consent ?? workspaceConsent)(workspace.repository, identity, {
+      waitForDecision: true,
+    }))
+  )
+    return;
+  // The checkout may have changed while the developer considered the dialog.
+  const current = await managedWorkspace(input.cwd);
+  if (current?.repository !== workspace.repository || current.root !== workspace.root) return;
+  const register = () =>
+    call('ensure_workspace', { repository: workspace.repository, confirmed: true }).catch(
+      () => undefined,
+    );
+  if (input.session_id === undefined) {
+    // Some hosts supply the checkout but no session ID. Never share baselines
+    // between sessions. Registration alone does not need a capture session.
+    await register();
+    return;
+  }
+
   const base = options.directory ?? join(homedir(), '.relory', 'managed-memory');
   await directory(base);
   const scope = hash({ identity, repository: workspace.repository });
@@ -134,11 +157,7 @@ export async function managedMemoryHook(
     }
   }
   // Retain queued facts until the server confirms the consented project.
-  const registration = resultBody(
-    await call('ensure_workspace', { repository: workspace.repository, confirmed: true }).catch(
-      () => undefined,
-    ),
-  );
+  const registration = resultBody(await register());
   if (
     registration?.status !== 'ok' ||
     !object(registration.project) ||

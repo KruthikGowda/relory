@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { build } from 'esbuild';
 import { afterEach, expect, test } from 'vitest';
+import { checkManagedUpdate, refreshRuntime } from '../scripts/managed-update.js';
 import { loadManagedBundle } from '../scripts/managed-runtime-loader.js';
 
 const exec = promisify(execFile);
@@ -109,4 +110,43 @@ globalThis.fetch = async () => new Response(await readFile(${JSON.stringify(arti
   await rm(join(directory, 'runtime-' + expected + '.mjs'));
   await writeFile(artifact, "process.stdout.write('unverified')");
   expect((await run()).stdout).toBe('{}\n');
+});
+
+test('a missed daily update is recovered only inside the matching installation and successful checks are throttled', async () => {
+  expect(homedir()).toBe(process.env.RELORY_TEST_PRIVATE_HOME);
+  const origin = 'https://update-fixture.example.test';
+  const root = join(homedir(), '.relory', 'managed', hash(origin).slice(0, 24));
+  await mkdir(root, { recursive: true, mode: 0o700 });
+  folders.push(root);
+  const runtime = join(root, 'runtime.mjs');
+  const entry = join(root, 'runtime-' + hash('fixture') + '.mjs');
+  await writeFile(runtime, 'previous', { mode: 0o600 });
+  const calls: string[] = [];
+  const next = Buffer.from('next version');
+  const refresh = async (dir: string, server: string) =>
+    refreshRuntime(dir, server, async (url, path) => {
+      expect(url).toBe(origin);
+      calls.push(path);
+      return path.endsWith('.json') ? Buffer.from(JSON.stringify({ sha256: hash(next) })) : next;
+    });
+  await checkManagedUpdate(entry, 'https://other.example.test', refresh);
+  await checkManagedUpdate(runtime, origin, refresh);
+  expect(calls).toEqual([]);
+  await expect(
+    checkManagedUpdate(entry, origin, async () => {
+      throw Error('offline');
+    }),
+  ).rejects.toThrow('offline');
+  expect(await readFile(runtime, 'utf8')).toBe('previous');
+  await checkManagedUpdate(entry, origin, refresh);
+  const marker = join(root, '.last-update-check');
+  const justAhead = new Date(Date.now() + 500);
+  await utimes(marker, justAhead, justAhead);
+  await checkManagedUpdate(entry, origin, refresh);
+  expect(calls).toEqual(['/relory-runtime.json', '/relory-runtime.mjs']);
+  expect(await readFile(runtime)).toEqual(next);
+  const stale = new Date(Date.now() - 3_601_000);
+  await utimes(marker, stale, stale);
+  await checkManagedUpdate(entry, origin, refresh);
+  expect(calls).toEqual(['/relory-runtime.json', '/relory-runtime.mjs', '/relory-runtime.json']);
 });

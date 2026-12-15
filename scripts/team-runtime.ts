@@ -1,13 +1,14 @@
+import { checkManagedUpdate } from './managed-update.js';
 import { createInterface } from 'node:readline';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { handoffRoutingContext } from '../packages/domain/src/handoff-routing-context.js';
 import { loadNativeConnection } from './native-connection.js';
-import { managedMemoryHook } from './managed-memory.js';
+import { managedMemoryHook, managedSessionId } from './managed-memory.js';
 import { normalizeManagedRepository, managedWorkspace } from './workspace-remote.js';
 import {
-  workspaceConsent,
+  workspaceChoice,
   workspaceConsentIdentity,
   resetWorkspaceConsent,
 } from './workspace-consent.js';
@@ -26,7 +27,7 @@ const managedGuidance =
   'Use propose_context for durable decisions, conventions and contracts in an explicitly selected authorized project. ' +
   'Submit only concise, screened facts you can share in that project. Keep reusable false, omit secrets, personal data, ' +
   'transcripts and unverified source material. Reuse the same idempotency_key on retry. ' +
-  'Use ensure_workspace only with a credential-free canonical Git repository identifier. ' +
+  'For a missing project, ask the developer once and use ensure_workspace with the canonical Git host/group/name and confirmed true. Respect the local macOS choice and refresh list_projects after approval. ' +
   'If no repository is available, continue handoffs without selecting another project.';
 const managedTools = new Set([
   'list_projects',
@@ -95,12 +96,22 @@ export async function teamMcp(
       const args = input.params.arguments as { repository: string };
       const workspace = await managedWorkspace(workspaceCwd);
       const identity = workspaceConsentIdentity(endpoint, connection.token);
-      if (
-        !workspace ||
-        workspace.repository !== args.repository ||
-        !(await workspaceConsent(workspace.repository, identity))
-      )
-        return fail('Local workspace consent is required. Continue using the inbox.');
+      if (!workspace || workspace.repository !== args.repository)
+        return fail(
+          'Open the matching checkout with a supported Git origin. General handoffs remain available.',
+        );
+      const choice = await workspaceChoice(workspace.repository, identity);
+      if (choice === undefined) {
+        // Keep MCP responsive while the detached worker registers on approval.
+        launchManagedMemory('prompt', { cwd: workspace.root }, origin, client);
+        return fail(
+          'Check the Relory consent dialog on this Mac. After choosing Yes, refresh list_projects. General handoffs remain available.',
+        );
+      }
+      if (!choice)
+        return fail(
+          'Workspace sharing was declined on this Mac. General handoffs remain available.',
+        );
       input = {
         ...input,
         params: {
@@ -112,7 +123,14 @@ export async function teamMcp(
     const response = await fetch(endpoint, {
       method: 'POST',
       redirect: 'error',
-      signal: AbortSignal.timeout(1800),
+      signal: AbortSignal.timeout(
+        input.method === 'tools/call' &&
+          ['ensure_workspace', 'send_to_teammate', 'propose_context'].includes(
+            String(input.params?.name),
+          )
+          ? 8000
+          : 1800,
+      ),
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json, text/event-stream',
@@ -226,8 +244,8 @@ export function launchManagedMemory(
   if (
     typeof metadata.cwd !== 'string' ||
     metadata.cwd.length > 4096 ||
-    typeof metadata.session_id !== 'string' ||
-    !/^[A-Za-z0-9_-]{8,128}$/.test(metadata.session_id) ||
+    (metadata.session_id !== undefined &&
+      (typeof metadata.session_id !== 'string' || !managedSessionId.test(metadata.session_id))) ||
     !process.argv[1]
   )
     return;
@@ -269,7 +287,8 @@ async function main() {
   }
   if (mode === 'memory-worker') {
     // Bound the worker lifetime even if a local command or remote service stalls.
-    const deadline = setTimeout(() => process.exit(0), 45000);
+    // Allow the two-minute macOS consent prompt plus bounded collection time.
+    const deadline = setTimeout(() => process.exit(0), 175000);
     deadline.unref();
     const chunks: Buffer[] = [];
     let bytes = 0;
@@ -281,6 +300,10 @@ async function main() {
     try {
       const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       if (!['prompt', 'stop'].includes(input.mode)) return;
+      if (input.mode === 'prompt' && process.argv[1]) {
+        // Independent of consent and capture. This is already a detached worker.
+        void checkManagedUpdate(process.argv[1], origin).catch(() => {});
+      }
       const endpoint = new URL('/mcp', origin).href;
       const connection = await loadManaged([endpoint]);
       const identity = workspaceConsentIdentity(endpoint, connection.token);

@@ -1,8 +1,10 @@
+import { hash, replace, refreshRuntime } from './managed-update.js';
+export { refreshRuntime } from './managed-update.js';
 import { renewManagedConnection } from './renew-managed-connection.js';
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readFile, realpath } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -27,48 +29,6 @@ function publicOrigin(input: string) {
   const url = new URL(input);
   if (url.protocol !== 'https:' || url.origin !== input) throw Error('Invalid Relory URL.');
   return url.origin;
-}
-function hash(bytes: Uint8Array) {
-  return createHash('sha256').update(bytes).digest('hex');
-}
-async function download(origin: string, path: string, limit: number) {
-  const response = await fetch(origin + path, {
-    redirect: 'error',
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!response.ok || !response.body) throw Error('Relory is unavailable.');
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of response.body) {
-    size += chunk.length;
-    if (size > limit) throw Error('Unexpected Relory download.');
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
-}
-async function replace(
-  target: string,
-  content: string | Buffer,
-  beforeRename?: () => Promise<void>,
-) {
-  const temporary = target + '.' + randomBytes(8).toString('hex');
-  try {
-    await writeFile(temporary, content, { mode: 0o600, flag: 'wx' });
-    await beforeRename?.();
-    await rename(temporary, target);
-  } finally {
-    await rm(temporary, { force: true });
-  }
-}
-export async function refreshRuntime(root: string, origin: string, fetchFile = download) {
-  const manifest = JSON.parse((await fetchFile(origin, '/relory-runtime.json', 2048)).toString());
-  if (!/^[a-f0-9]{64}$/.test(manifest.sha256)) throw Error('Invalid Relory update.');
-  const runtime = join(root, 'runtime.mjs');
-  const current = await readFile(runtime).catch(() => undefined);
-  if (current && hash(current) === manifest.sha256) return;
-  const incoming = await fetchFile(origin, '/relory-runtime.mjs', 8 * 1024 * 1024);
-  if (hash(incoming) !== manifest.sha256) throw Error('Relory update did not match its digest.');
-  await replace(runtime, incoming);
 }
 const shellQuote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
 async function writeJson(root: string, path: string, value: unknown) {

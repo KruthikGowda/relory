@@ -1,3 +1,9 @@
+import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:net';
+import { homedir } from 'node:os';
+import { fixture as databaseFixture } from './helpers.js';
+import { buildApp } from '../apps/api/src/app.js';
+import { newToken, tokenDigest } from '../packages/security/src/index.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, mkdir, writeFile, rm, readdir } from 'node:fs/promises';
@@ -226,4 +232,195 @@ test('declining consent prevents baseline capture and all repository requests', 
   await managedMemoryHook('stop', input, 'identity-fixture', call, options);
   expect(calls).toEqual([]);
   await expect(readdir(f.directory)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+test('managed discovery drives general delivery, consented GitHub enrollment, memory and linked delivery over MCP', async () => {
+  expect(homedir()).toBe(process.env.RELORY_TEST_PRIVATE_HOME);
+  const checkout = await fixture();
+  const repository = 'github.com/example/widget';
+  const f = await databaseFixture();
+  const listener = createServer();
+  await new Promise<void>((done) => listener.listen(0, '127.0.0.1', done));
+  const address = listener.address();
+  if (!address || typeof address === 'string') throw Error('Expected a loopback port');
+  await new Promise<void>((done) => listener.close(() => done()));
+  const origin = 'http://127.0.0.1:' + address.port;
+  const app = await buildApp({ db: f.db, publicUrl: origin, rateLimit: 1000 });
+  const sender = newToken(),
+    reader = newToken(),
+    person = randomUUID();
+  try {
+    await app.listen({ host: '127.0.0.1', port: address.port });
+    await f.owner.query('INSERT INTO app.subjects(id,organization_id) VALUES($1,$2)', [
+      person,
+      f.org,
+    ]);
+    for (const [id, name, token] of [
+      [f.subject, 'Fixture Sender', sender],
+      [person, 'Fixture Reviewer', reader],
+    ] as const) {
+      await f.owner.query(
+        "INSERT INTO app.organization_memberships(organization_id,subject_id,role) VALUES($1,$2,'contributor')",
+        [f.org, id],
+      );
+      await f.owner.query(
+        'INSERT INTO app.operator_subject_profiles(organization_id,subject_id,display_name) VALUES($1,$2,$3)',
+        [f.org, id, name],
+      );
+      await f.owner.query(
+        "INSERT INTO app.organization_credentials(id,organization_id,subject_id,token_hash,scopes,expires_at) VALUES($1,$2,$3,$4,ARRAY['context:read','context:publish','work:write'],now()+interval '1 hour')",
+        [randomUUID(), f.org, id, tokenDigest(token)],
+      );
+    }
+    const rpc = (
+      method: string,
+      params: Record<string, unknown>,
+      token = sender,
+      client = 'codex',
+    ) =>
+      teamMcp(
+        { jsonrpc: '2.0', id: 1, method, params },
+        origin,
+        client,
+        async () => ({ url: origin + '/mcp', token }),
+        checkout.cwd,
+      );
+    const invoke = async (name: string, args: object, token = sender) => {
+      const response = await rpc('tools/call', { name, arguments: args }, token);
+      expect(response.error).toBeUndefined();
+      return JSON.parse(response.result.content[0].text);
+    };
+    for (const client of ['codex', 'claude']) {
+      const catalog = (await rpc('tools/list', {}, sender, client)).result.tools;
+      const fields = (name: string) =>
+        catalog.find((tool: { name: string }) => tool.name === name).inputSchema.properties;
+      expect(Object.keys(fields('send_to_teammate'))).toEqual(
+        expect.arrayContaining([
+          'request_id',
+          'delivery',
+          'recipient',
+          'note',
+          'project_id',
+          'memory_ref',
+          'topics',
+          'update',
+        ]),
+      );
+      expect(fields('send_to_teammate').delivery.enum).toEqual(
+        expect.arrayContaining(['message', 'status', 'coordination']),
+      );
+      expect(Object.keys(fields('ensure_workspace'))).toEqual(
+        expect.arrayContaining(['repository', 'confirmed']),
+      );
+      expect(Object.keys(fields('propose_context'))).toContain('project');
+    }
+    const general = {
+      delivery: 'message',
+      recipient: 'Fixture Reviewer',
+      workstream: 'general',
+      request_id: randomUUID(),
+      note: 'Two components are ready for review. See PR #215 and PR #216.',
+    };
+    const invalid = await invoke('send_to_teammate', { ...general, project_id: 'example-widget' });
+    expect(invalid).toMatchObject({
+      code: 'INVALID_INPUT',
+      usage: expect.stringContaining('UUID'),
+    });
+    expect(JSON.stringify(invalid)).not.toContain(general.note);
+    expect(
+      (
+        await f.owner.query(
+          "select count(*)::int n from app.organization_activity_events where organization_id=$1 and operation='mcp.invalid.send_to_teammate' and outcome='denied'",
+          [f.org],
+        )
+      ).rows[0]?.n,
+    ).toBe(1);
+    expect((await invoke('send_to_teammate', { ...general, topics: ['general'] })).code).toBe(
+      'INVALID_INPUT',
+    );
+    const delivered = await invoke('send_to_teammate', general);
+    expect(delivered.stage).toBe('requested');
+    expect((await invoke('send_to_teammate', general)).id).toBe(delivered.id);
+    const identity = workspaceConsentIdentity(origin + '/mcp', sender);
+    const decisions: string[] = [];
+    await managedMemoryHook(
+      'prompt',
+      { cwd: checkout.cwd },
+      identity,
+      (name, args) => rpc('tools/call', { name, arguments: args }),
+      {
+        consent: async (repo, id, options) => {
+          expect(options?.waitForDecision).toBe(true);
+          return workspaceConsent(repo, id, {
+            prompt: async (remote) => {
+              decisions.push(remote);
+              return true;
+            },
+          });
+        },
+      },
+    );
+    expect(decisions).toEqual([repository]);
+    const projects = (await invoke('list_projects', {})).projects;
+    const project = projects.find((item: { name: string }) => item.name === repository)?.id;
+    expect(project).toEqual(expect.any(String));
+    expect((await invoke('ensure_workspace', { repository, confirmed: true })).project.id).toBe(
+      project,
+    );
+    const saved = await invoke('propose_context', {
+      project,
+      idempotency_key: randomUUID(),
+      kind: 'observation',
+      title: 'Widget story',
+      content: 'Widget examples use the compact variant.',
+      paths: [],
+      reusable: false,
+    });
+    expect(saved.status).toBe('ok');
+    const linked = await invoke('send_to_teammate', {
+      ...general,
+      request_id: randomUUID(),
+      project_id: project,
+      memory_ref: { id: saved.id, version: 1 },
+    });
+    expect(linked.stage).toBe('requested');
+    const inbox = (await invoke('handoff_inbox', { view: 'inbox' }, reader)).handoffs;
+    expect(inbox).toHaveLength(2);
+    expect(inbox).toContainEqual(
+      expect.objectContaining({ id: delivered.id, coordination_note: general.note }),
+    );
+    expect(inbox).toContainEqual(
+      expect.objectContaining({
+        id: linked.id,
+        project_id: project,
+        memory_reference: { id: saved.id, version: 1 },
+      }),
+    );
+    expect((await invoke('read_context', { project, id: saved.id }, reader)).content).toBe(
+      'Widget examples use the compact variant.',
+    );
+  } finally {
+    await app.close();
+    await f.db.close();
+  }
+});
+
+test('a changed origin during consent does not register the wrong checkout', async () => {
+  const f = await fixture();
+  let calls = 0;
+  await managedMemoryHook(
+    'prompt',
+    { cwd: f.cwd },
+    'fixture',
+    async () => {
+      calls++;
+    },
+    {
+      consent: async () => {
+        await f.git('remote', 'set-url', 'origin', 'https://github.com/example/other.git');
+        return true;
+      },
+    },
+  );
+  expect(calls).toBe(0);
 });

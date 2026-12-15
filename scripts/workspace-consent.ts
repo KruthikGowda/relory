@@ -7,6 +7,8 @@ import { assertPrivateDirectory, readPrivateFile } from '../packages/security/sr
 import { normalizeManagedRepository } from './workspace-remote.js';
 
 type Options = {
+  /** Only detached workers can wait for a human response. */
+  waitForDecision?: boolean;
   directory?: string;
   /** Synthetic test adapter. Production uses the local macOS dialog. */
   prompt?: (repository: string) => Promise<boolean | undefined>;
@@ -93,6 +95,13 @@ async function main() {
 main().catch(() => {});
 `;
 
+/** Inspect only the decision for this Mac, credential and remote. */
+export async function workspaceChoice(repository: string, identity: string) {
+  const p = location(repository, identity, {});
+  await privateDirectory(p.directory);
+  return decisionAt(p.decision, p.key);
+}
+
 /** Ask once per credential identity and repository. A missing answer fails closed.
  * The macOS dialog runs independently so an existing inbox remains responsive.
  */
@@ -151,6 +160,12 @@ export async function workspaceConsent(
     });
     child.stdin.on('error', () => {});
     child.stdin.end(JSON.stringify({ directory: p.directory, key: p.key, repository, nonce }));
+    if (options.waitForDecision) {
+      // The dialog writes a private, identity-bound decision before exiting.
+      // Do not interpret a clean exit, dismissal or timeout as consent.
+      await new Promise<void>((done) => child.once('close', () => done()));
+      return (await decisionAt(p.decision, p.key)) === true;
+    }
     child.unref();
     return false;
   } catch {
