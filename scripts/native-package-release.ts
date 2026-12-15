@@ -25,6 +25,7 @@ export const nativeReleaseFiles = [
     'scripts/runtime.mjs',
     'scripts/native-memory.mjs',
     'scripts/source-protection.mjs',
+    'scripts/field-evidence-worker.mjs',
     'scripts/pi.mjs',
   ].map((p) => 'plugins/relory/' + p),
 ] as const;

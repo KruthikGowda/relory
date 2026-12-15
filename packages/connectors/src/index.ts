@@ -12,3 +12,5 @@ export type {
   GitLabDeploymentRef,
   GitLabMergeRequestRef,
 } from './release-evidence.js';
+export { ScopedReleaseProviderReader, releaseProviderConfigSchema } from './release-providers.js';
+export { releaseEvidenceProposal, publishReleaseEvidence } from './release-publish.js';

@@ -205,6 +205,9 @@ export async function executeOrganization(
   return {
     ...result,
     ...coordination,
+    ...(prompt && typeof result.task_id === 'string' && args.automatic_capture === true
+      ? { native_capture_project_id: scoped.projectId }
+      : {}),
     ...(systemMessage ? { systemMessage } : {}),
     ...(routing
       ? {

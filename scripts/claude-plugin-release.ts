@@ -14,6 +14,7 @@ export const pluginReleaseFiles = [
   'hooks/hooks.json',
   'scripts/runtime.mjs',
   'scripts/source-protection.mjs',
+  'scripts/field-evidence-worker.mjs',
   'scripts/approved-endpoints.json',
   'README.md',
   'PRIVACY.md',

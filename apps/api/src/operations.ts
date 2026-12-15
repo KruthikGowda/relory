@@ -18,6 +18,7 @@ import {
   contextFeedbackSchema,
   contextHookSchema,
   completeTaskSchema,
+  type InventorySnapshot,
   type Principal,
 } from '../../../packages/domain/src/index.js';
 import { assertSafe } from '../../../packages/security/src/index.js';
@@ -44,6 +45,15 @@ export const toolSchemas = {
   feedback_context: contextFeedbackSchema,
 };
 export type ToolName = keyof typeof toolSchemas;
+function inventorySnapshotForScan(snapshot: InventorySnapshot): InventorySnapshot {
+  // Scan opaque, schema-validated identifiers in groups to avoid accidental
+  // payment-card or encoded-text matches. Authorization uses the originals.
+  return {
+    ...snapshot,
+    revision: snapshot.revision.replace(/(.{4})(?=.)/g, '$1.'),
+    epoch: snapshot.epoch.replace(/(.{4})(?=.)/g, '$1.'),
+  };
+}
 async function dispatch(
   service: ContextService,
   p: Principal,
@@ -52,7 +62,8 @@ async function dispatch(
 ): Promise<Record<string, unknown>> {
   // Lifecycle methods own their normalization/scanning (including transient host
   // paths). Avoid scanning the same full prompt multiple times on the hot path.
-  if (name !== 'context_hook' && name !== 'complete_task') await assertSafe(input);
+  if (!['context_hook', 'complete_task', 'context_inventory', 'read_context'].includes(name))
+    await assertSafe(input);
   let result: Record<string, unknown>;
   try {
     switch (name) {
@@ -89,14 +100,22 @@ async function dispatch(
       case 'explore_context':
         result = await service.explore(p, exploreSchema.parse(input));
         break;
-      case 'context_inventory':
-        result = await service.inventory(p, inventorySchema.parse(input));
+      case 'context_inventory': {
+        const x = inventorySchema.parse(input);
+        await assertSafe(x.snapshot ? { ...x, snapshot: inventorySnapshotForScan(x.snapshot) } : x);
+        result = await service.inventory(p, x);
         break;
+      }
       case 'search_context':
         result = await service.search(p, searchSchema.parse(input));
         break;
       case 'read_context': {
         const x = readSchema.parse(input);
+        await assertSafe(
+          x.inventory_snapshot
+            ? { ...x, inventory_snapshot: inventorySnapshotForScan(x.inventory_snapshot) }
+            : x,
+        );
         result = await service.read(
           p,
           x.id,

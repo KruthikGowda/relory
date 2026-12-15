@@ -4,6 +4,15 @@ import { dirname, resolve } from 'node:path';
 import process from 'node:process';
 
 const outputs = [
+  { entry: 'scripts/field-evidence-worker.ts', path: 'examples/hooks/field-evidence-worker.mjs' },
+  {
+    entry: 'scripts/field-evidence-worker.ts',
+    path: 'integrations/native/plugins/relory/scripts/field-evidence-worker.mjs',
+  },
+  {
+    entry: 'scripts/field-evidence-worker.ts',
+    path: 'integrations/claude/relory/scripts/field-evidence-worker.mjs',
+  },
   {
     entry: 'scripts/native-connection.ts',
     path: 'integrations/native/plugins/relory/scripts/connection.mjs',
@@ -49,7 +58,7 @@ for (const output of outputs) {
   const native = output.path.startsWith('integrations/native/');
   const claude = output.path.startsWith('integrations/claude/');
   const result = await build({
-    ...(native || claude
+    ...(native || claude || output.entry === 'scripts/field-evidence-worker.ts'
       ? {
           alias: { '@secretlint/node': resolve('scripts/bundled-secret-scanner.ts') },
           metafile: true,
@@ -66,6 +75,7 @@ for (const output of outputs) {
         'scripts/native-plugin-runtime.ts',
         'scripts/pi-package.ts',
         'scripts/native-memory.ts',
+        'scripts/field-evidence-worker.ts',
         'scripts/claude-plugin-runtime.ts',
         'examples/hooks/pi-lifecycle.ts',
       ].includes(output.entry),
@@ -110,7 +120,11 @@ for (const [platform, root] of [
       license += '\n' + (await readFile(resolve(directory, file), 'utf8'));
     }
     if (!license) throw new Error(`Missing bundled license: ${manifest.name}`);
-    notices += `\n## ${manifest.name} ${manifest.version}\n\n${license.trim()}\n`;
+    const normalizedLicense = license
+      .replaceAll('\r\n', '\n')
+      .trim()
+      .replace(/[ \t]+$/gm, '');
+    notices += `\n## ${manifest.name} ${manifest.version}\n\n${normalizedLicense}\n`;
   }
   const noticePath = root + '/THIRD_PARTY_NOTICES.md';
   if (process.argv.includes('--write')) await writeFile(noticePath, notices);

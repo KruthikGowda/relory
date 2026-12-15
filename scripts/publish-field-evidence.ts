@@ -97,7 +97,22 @@ export async function publishFieldProposal(
   const credential = credentialSchema.parse(
     JSON.parse((await readPrivateFile(credentialFile, 8192)).toString('utf8')),
   );
-  const endpoint = new URL(credential.mcp_url);
+  return publishFieldProposalForConnection(
+    { url: credential.mcp_url, token: credential.token },
+    project,
+    proposal,
+  );
+}
+
+/** Use the already authenticated native connection without persisting its token. */
+export async function publishFieldProposalForConnection(
+  connection: { url: string; token: string },
+  project: string,
+  proposal: Awaited<ReturnType<typeof fieldEvidenceProposal>>,
+) {
+  uuid.parse(project);
+  credentialSchema.shape.token.parse(connection.token);
+  const endpoint = new URL(connection.url);
   if (
     endpoint.username ||
     endpoint.password ||
@@ -124,7 +139,7 @@ export async function publishFieldProposal(
       new StreamableHTTPClientTransport(endpoint, {
         requestInit: {
           redirect: 'error',
-          headers: { Authorization: 'Bearer ' + credential.token },
+          headers: { Authorization: 'Bearer ' + connection.token },
         },
       }),
       { timeout: 6000 },
@@ -177,7 +192,11 @@ async function main(args: string[]) {
   const receipt = await publishFieldProposal(credentialFile!, project, proposal);
   process.stdout.write(JSON.stringify(receipt) + '\n');
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (
+  process.argv[1] &&
+  /publish-field-evidence\.(?:ts|mjs)$/.test(process.argv[1]) &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   main(process.argv.slice(2)).catch(() => {
     process.stderr.write('Field evidence unavailable or publication unconfirmed.\n');
     process.exitCode = 1;

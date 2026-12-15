@@ -24,6 +24,7 @@
     "hook:verify": "tsx scripts/build-context-hook.ts",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test-isolated.mjs",
+    "test:rollout": "node scripts/test-isolated.mjs tests/rollout-rehearsal.test.ts tests/automatic-capture.test.ts tests/field-evidence-automatic.test.ts tests/context-inventory.test.ts tests/obsidian-memory-sync.test.ts tests/release-providers.test.ts tests/exploration-dashboard.test.ts tests/public-gateway.test.ts",
     "test:native-mcp": "node --import tsx scripts/verify-native-mcp.ts",
     "check": "npm run secrets:scan && npm run hook:verify && npm run format:check && npm run lint && npm run typecheck && npm test && npm run build && npm run build:migrator && npm run admin:build",
     "lint": "eslint .",

@@ -67,6 +67,7 @@ const mergeSnapshot = z.strictObject({
 // Relationships must come from provider metadata or verified Git ancestry,
 // never from text, branch names, or an agent-supplied assertion.
 export interface ReleaseEvidenceReader {
+  allowsRequest?(request: ReleaseEvidenceRequest): boolean;
   readIssue(project: string, ref: JiraIssueRef): Promise<unknown>;
   readIssueCommit(project: string, issue: JiraIssueRef, commit: GitLabCommitRef): Promise<unknown>;
   readRelease(project: string, ref: GitLabReleaseRef): Promise<unknown>;
@@ -104,6 +105,20 @@ export type VerifiedReleaseEvidence = Readonly<{
   deployment: { ref: GitLabDeploymentRef; environmentId: string; status: 'success' } | null;
 }>;
 
+// Publication accepts only an unchanged result from this process. Serialized
+// evidence must be resolved again against the live providers.
+const verifiedResults = new WeakSet<object>();
+function freezeEvidence<T>(value: T): T {
+  if (value && typeof value === 'object') {
+    for (const child of Object.values(value)) freezeEvidence(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+export function isVerifiedReleaseEvidence(value: unknown): value is VerifiedReleaseEvidence {
+  return !!value && typeof value === 'object' && verifiedResults.has(value);
+}
+
 // No link is emitted unless every required provider record and relationship
 // agrees. Optional merge/deployment evidence is independently verified.
 export async function resolveReleaseEvidence(
@@ -117,6 +132,7 @@ export async function resolveReleaseEvidence(
   if (r.deployment && !sameRepository(r.commit.repository, r.deployment.repository)) return null;
   if (r.mergeRequest && !sameRepository(r.commit.repository, r.mergeRequest.repository))
     return null;
+  if (reader.allowsRequest && !reader.allowsRequest(r)) return null;
   try {
     const [issueRaw, issueCommitRaw, releaseRaw, releaseCommitRaw] = await Promise.all([
       reader.readIssue(r.project, r.issue),
@@ -153,7 +169,7 @@ export async function resolveReleaseEvidence(
     ]);
     const deployment = deploymentSnapshot.safeParse(deploymentRaw);
     const merge = mergeSnapshot.safeParse(mergeRaw);
-    return {
+    const result: VerifiedReleaseEvidence = {
       project: r.project,
       issue: r.issue,
       commit: r.commit,
@@ -181,6 +197,9 @@ export async function resolveReleaseEvidence(
           ? { ref: r.deployment, environmentId: deployment.data.environmentId, status: 'success' }
           : null,
     };
+    freezeEvidence(result);
+    verifiedResults.add(result);
+    return result;
   } catch {
     // Provider exceptions can contain source details. Never expose them.
     return null;

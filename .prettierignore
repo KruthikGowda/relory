@@ -25,3 +25,5 @@ integrations/claude/relory/THIRD_PARTY_NOTICES.md
 integrations/native/plugins/relory/scripts/*.mjs
 integrations/native/plugins/relory/pi/*.mjs
 integrations/native/plugins/relory/THIRD_PARTY_NOTICES.md
+examples/hooks/field-evidence-worker.mjs
+integrations/claude/relory/scripts/field-evidence-worker.mjs

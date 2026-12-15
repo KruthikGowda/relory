@@ -47,14 +47,18 @@ async function localPath(cwd: string, path: string, allowMissing = false, policy
   }
   return true;
 }
-async function location(host: CaptureHost, create = true) {
+async function location(
+  host: CaptureHost,
+  create = true,
+  privateBase = join(homedir(), '.relory'),
+) {
   if (
     !/^[A-Za-z0-9_-]{8,128}$/.test(host.session) ||
     !['claude', 'codex', 'pi'].includes(host.harness) ||
     resolve(host.cwd) !== host.cwd
   )
     throw Error('Invalid capture identity');
-  const base = join(homedir(), '.relory');
+  const base = privateBase;
   if (create) await mkdir(base, { recursive: true, mode: 0o700 });
   const folder = join(base, 'capture-provenance');
   if (create) await mkdir(folder, { recursive: true, mode: 0o700 });
@@ -120,9 +124,9 @@ export async function initializeCaptureProvenance(host: CaptureHost, held = fals
     }
   }
 }
-export async function captureProvenanceHeld(host: CaptureHost) {
+export async function captureProvenanceHeld(host: CaptureHost, privateBase?: string) {
   try {
-    const path = await location(host);
+    const path = await location(host, true, privateBase);
     if ((await state(path)).held) return true;
     const files = await readdir(dirname(path));
     return files.some(

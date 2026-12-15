@@ -429,6 +429,21 @@ test('organization MCP serves the Obsidian inventory and snapshot-bound read', a
     id: proposal.id,
     content: 'The cache uses the project revision.',
   });
+  const idWithOpaqueSnapshot = {
+    id: proposal.id,
+    project: f.project,
+    inventory_snapshot: { ...inventory.snapshot, epoch: '63621112091969de3b43ed8fd5c56bf0' },
+  };
+  const staleRead = value(await invoke('read_context', idWithOpaqueSnapshot));
+  expect(staleRead).toMatchObject({ status: 'error', code: 'INVENTORY_STALE' });
+  const stalePage = value(
+    await invoke('context_inventory', {
+      project: f.project,
+      after: proposal.id,
+      snapshot: idWithOpaqueSnapshot.inventory_snapshot,
+    }),
+  );
+  expect(stalePage).toMatchObject({ status: 'error', code: 'INVENTORY_STALE' });
   const wrongProject = await invoke('read_context', {
     project: f.unrelated,
     id: proposal.id,

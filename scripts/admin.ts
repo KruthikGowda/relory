@@ -27,6 +27,7 @@ const operations = [
   'project.sharing.set',
   'project.reusable.set',
   'project.agent_contracts.set',
+  'project.exploration.list',
   'project.exploration_hops.set',
   'project.exploration_exception.set',
   'project.exploration_exception.revoke',
@@ -281,6 +282,43 @@ async function runAdmin(): Promise<void> {
             details: { enabled: enabled === 'true' },
           });
           output = `reusable_sharing=${enabled}`;
+          break;
+        }
+        case 'project.exploration.list': {
+          rejectUnknown(values, ['project', 'subject']);
+          const projectId = required(values, 'project');
+          const subject = values.subject ?? null;
+          const project = await client.query('SELECT id FROM app.projects WHERE id=$1', [
+            projectId,
+          ]);
+          if (!project.rows.length) throw Error('Project not found');
+          const limits = await client.query(
+            'SELECT reader_hops,contributor_hops,maintainer_hops FROM app.project_exploration_limits WHERE project_id=$1',
+            [projectId],
+          );
+          const members = await client.query(
+            `SELECT m.subject_id,m.role,t.project_id AS target_id FROM app.memberships m
+             LEFT JOIN app.memberships t ON t.organization_id=m.organization_id AND t.subject_id=m.subject_id AND t.project_id<>m.project_id
+             WHERE m.project_id=$1 AND ($2::uuid IS NULL OR m.subject_id=$2)
+             ORDER BY m.subject_id,t.project_id LIMIT 5001`,
+            [projectId, subject],
+          );
+          const exceptions = await client.query(
+            `SELECT target_id,subject_id,role,max_hops,expires_at FROM app.project_exploration_exceptions
+             WHERE project_id=$1 AND ($2::uuid IS NULL OR subject_id=$2)
+             ORDER BY expires_at DESC,subject_id,target_id LIMIT 5001`,
+            [projectId, subject],
+          );
+          output = JSON.stringify(
+            {
+              limits: limits.rows[0] ?? null,
+              memberships: members.rows.slice(0, 5000),
+              exceptions: exceptions.rows.slice(0, 5000),
+              truncated: members.rows.length > 5000 || exceptions.rows.length > 5000,
+            },
+            null,
+            2,
+          );
           break;
         }
         case 'project.exploration_hops.set': {

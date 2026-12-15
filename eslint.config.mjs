@@ -16,6 +16,8 @@ export default tseslint.config(
       'integrations/claude/relory/scripts/runtime.mjs',
       'examples/hooks/memory-checkpoint.mjs',
       'examples/hooks/native-memory.mjs',
+      'examples/hooks/field-evidence-worker.mjs',
+      'integrations/claude/relory/scripts/field-evidence-worker.mjs',
       'examples/hooks/source-protection.mjs',
       'integrations/claude/relory/scripts/source-protection.mjs',
       'examples/hooks/copilot-context-guard.mjs',

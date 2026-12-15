@@ -436,7 +436,11 @@ export async function extractFieldEvidence(request: FieldEvidenceRequest): Promi
   };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (
+  process.argv[1] &&
+  /local-field-evidence\.(?:ts|mjs)$/.test(process.argv[1]) &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   const [root, revision, fieldFile, owner, fieldName, hookFile, hookName, ...args] =
     process.argv.slice(2);
   const prefixes: string[] = [];

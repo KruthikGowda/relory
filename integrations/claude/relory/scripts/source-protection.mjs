@@ -627,10 +627,10 @@ async function localPath(cwd, path, allowMissing = false, policyRead = false) {
   }
   return true;
 }
-async function location(host, create = true) {
+async function location(host, create = true, privateBase = join(homedir(), ".relory")) {
   if (!/^[A-Za-z0-9_-]{8,128}$/.test(host.session) || !["claude", "codex", "pi"].includes(host.harness) || resolve3(host.cwd) !== host.cwd)
     throw Error("Invalid capture identity");
-  const base = join(homedir(), ".relory");
+  const base = privateBase;
   if (create) await mkdir(base, { recursive: true, mode: 448 });
   const folder = join(base, "capture-provenance");
   if (create) await mkdir(folder, { recursive: true, mode: 448 });

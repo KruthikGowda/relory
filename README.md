@@ -24,6 +24,7 @@ The demo uses an isolated local database and synthetic data. For a persistent se
 
 - [Architecture and trust boundaries](docs/ARCHITECTURE.md)
 - [Operations and release procedure](docs/OPERATIONS.md)
+- [Project rollout rehearsal](docs/ROLLOUT_REHEARSAL.md)
 - [Project exploration limits and temporary exceptions](docs/EXPLORATION_LIMITS.md)
 - [Project-local context inventory](docs/CONTEXT_INVENTORY.md)
 - [Local field evidence](docs/FIELD_EVIDENCE.md) and [release evidence](docs/RELEASE_EVIDENCE.md)

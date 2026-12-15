@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Added opt-in background field capture bound to the authenticated task project.
+- Added Jira and GitLab release evidence readers with project-bound proposal publication.
+- Added dashboard controls for exploration ceilings and temporary grants.
+- Added an isolated rollout rehearsal covering onboarding, offline retrieval and Obsidian revocation.
+- Preserved exact evidence validity timestamps when a review creates a new version.
+- Kept inventory reads and continuations stable for valid snapshot fingerprints.
 - Verified offline-contributor reads through the shared service and added exact identifier ranking.
 - Added a project dependency preview, optional exploration ceilings and expiring operator exceptions.
 - Added authenticated project-local memory inventory for Obsidian, with bounded revalidation of known notes.

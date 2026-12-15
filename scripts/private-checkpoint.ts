@@ -31,6 +31,7 @@ import {
   normalizePaths,
 } from '../packages/security/src/index.js';
 import { deliverCheckpoint } from './memory-checkpoint.js';
+import { scheduleFieldEvidence } from './field-evidence-schedule.js';
 import { enqueueDurableCheckpoint, findPendingTaskCheckpoint } from './checkpoint-outbox.js';
 import { scanContextToolInput } from './context-tool-scan.js';
 import {
@@ -44,6 +45,7 @@ export type NativeIdentity = { harness: 'claude' | 'codex' | 'pi'; session: stri
 export const privateCheckpointSchema = privateCheckpointInputSchema;
 const cachedTaskSchema = z.strictObject({
   task_id: uuid,
+  project_id: uuid.optional(),
   review_id: z.string().regex(/^[0-9a-f]{12}$/),
   created_at: z.number(),
   automatic_capture: z.boolean().default(false),
@@ -304,6 +306,7 @@ export async function rememberNativeTask(
   requiresProvenance = false,
   contextRefs: unknown = [],
   outboxDirectory?: string,
+  projectId?: string,
 ) {
   if (automaticCapture)
     await initializeCaptureProvenance(host, requiresProvenance || foreignSourceText(prompt));
@@ -334,6 +337,7 @@ export async function rememberNativeTask(
       path,
       cachedTaskSchema.parse({
         task_id: taskId,
+        ...(projectId ? { project_id: projectId } : {}),
         review_id: canonicalHash({ task: taskId }).slice(0, 12),
         created_at: Date.now(),
         required_symbols,
@@ -617,6 +621,10 @@ export async function nativePrompt(
       automaticCapture,
       result.capture_requires_provenance === true || includedTicket,
       result.context_records ?? [],
+      undefined,
+      organization
+        ? (uuid.safeParse(result.native_capture_project_id).data ?? undefined)
+        : (uuid.safeParse(new URL(connection.url).pathname.split('/').at(-1)).data ?? undefined),
     );
   return output ? { hookSpecificOutput: output, ...notice } : notice;
 }
@@ -833,6 +841,20 @@ export async function finishAutomaticCapture(
     // Scan the complete source first so splitting cannot hide a cross-boundary secret/instruction.
     phase = 'answer_screen';
     await assertSafe({ content: answer });
+    // The optional field checker is independent of the Stop deadline. It
+    // rechecks the private opt-in, workspace binding and provenance itself.
+    if (
+      taskInfo.task.automatic_capture &&
+      taskInfo.task.project_id &&
+      taskInfo.task.workspace &&
+      !taskInfo.task.workspace.failed
+    )
+      await scheduleFieldEvidence(
+        connection,
+        host,
+        taskInfo.task.workspace.root_hash,
+        taskInfo.task.project_id,
+      );
     phase = 'workspace_capture';
     const exports = await workspaceExportEvidence(host.cwd, taskInfo.task.workspace);
     evidence = [answer, ...exports].join('\n\n');

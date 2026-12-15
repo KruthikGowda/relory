@@ -88,13 +88,15 @@ export function buildPublicGateway(
               pathname!,
             )));
       const adminRead =
-        req.method === 'GET' &&
-        [
-          '/admin/snapshot',
-          '/admin/credentials',
-          '/admin/access-requests',
-          '/admin/handoff-drafts',
-        ].includes(url);
+        (req.method === 'GET' &&
+          [
+            '/admin/snapshot',
+            '/admin/credentials',
+            '/admin/access-requests',
+            '/admin/handoff-drafts',
+          ].includes(url)) ||
+        (req.method === 'GET' &&
+          /^\/admin\/exploration\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(url));
       const adminWrite =
         req.method === 'POST' &&
         ([
@@ -103,6 +105,9 @@ export function buildPublicGateway(
           '/admin/login',
           '/admin/logout',
           '/admin/credentials',
+          '/admin/exploration/limits',
+          '/admin/exploration/exception',
+          '/admin/exploration/revoke',
           '/admin/enrollment',
           '/admin/access-requests',
           '/admin/handoff-drafts',

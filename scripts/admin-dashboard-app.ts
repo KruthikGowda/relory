@@ -20,6 +20,29 @@ export async function buildAdminDashboard(options: {
   control?: { service: ContextService; publicMcpUrl: string };
 }) {
   const app = Fastify({ logger: false, bodyLimit: 1024, requestTimeout: 5000 });
+  app.setErrorHandler((error, _req, reply) => {
+    reply
+      .code(
+        typeof error === 'object' &&
+          error !== null &&
+          'statusCode' in error &&
+          [413, 429].includes(Number(error.statusCode))
+          ? Number(error.statusCode)
+          : error instanceof AppError
+            ? error.status
+            : error instanceof z.ZodError
+              ? 400
+              : 500,
+      )
+      .send({
+        code:
+          error instanceof AppError
+            ? error.code
+            : error instanceof z.ZodError
+              ? 'INVALID_INPUT'
+              : 'SERVICE_UNAVAILABLE',
+      });
+  });
   const publicOrigin = adminPublicOrigin(options.publicOrigin);
   const enrollmentEnabled =
     publicOrigin &&
@@ -126,6 +149,18 @@ export async function buildAdminDashboard(options: {
         return reply.code(401).send({ code: 'UNAUTHENTICATED' });
       if (!options.control) return reply.code(503).send({ code: 'CONTROL_UNAVAILABLE' });
     });
+    routes.get('/admin/exploration/:project', async (request) =>
+      options.control!.service.explorationControl((request.params as { project: string }).project),
+    );
+    routes.post('/admin/exploration/limits', async (request) =>
+      options.control!.service.setExplorationLimits(request.body),
+    );
+    routes.post('/admin/exploration/exception', async (request) =>
+      options.control!.service.setExplorationException(request.body),
+    );
+    routes.post('/admin/exploration/revoke', async (request) =>
+      options.control!.service.revokeExplorationException(request.body),
+    );
     routes.get('/admin/credentials', async () => ({
       ...(await options.control!.service.listCredentials()),
       mcp_url: options.control!.publicMcpUrl,
@@ -219,29 +254,6 @@ export async function buildAdminDashboard(options: {
     root: options.staticRoot,
     index: 'index.html',
     cacheControl: false,
-  });
-  app.setErrorHandler((error, _req, reply) => {
-    reply
-      .code(
-        typeof error === 'object' &&
-          error !== null &&
-          'statusCode' in error &&
-          [413, 429].includes(Number(error.statusCode))
-          ? Number(error.statusCode)
-          : error instanceof AppError
-            ? error.status
-            : error instanceof z.ZodError
-              ? 400
-              : 500,
-      )
-      .send({
-        code:
-          error instanceof AppError
-            ? error.code
-            : error instanceof z.ZodError
-              ? 'INVALID_INPUT'
-              : 'SERVICE_UNAVAILABLE',
-      });
   });
   return app;
 }

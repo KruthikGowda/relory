@@ -1,3 +1,4 @@
+import { ExplorationControl } from './exploration-control.js';
 import { deriveCredentialSuccessor } from '../../domain/src/credential-renewal.js';
 import { DirectCompose } from './direct-compose.js';
 import { CredentialControl, credentialIssueSchema } from './credential-control.js';
@@ -655,6 +656,18 @@ export class ContextService {
       .status;
   }
 
+  async explorationControl(project: unknown) {
+    return new ExplorationControl(this.db).list(project);
+  }
+  async setExplorationLimits(input: unknown) {
+    return new ExplorationControl(this.db).setLimits(input);
+  }
+  async setExplorationException(input: unknown) {
+    return new ExplorationControl(this.db).setException(input);
+  }
+  async revokeExplorationException(input: unknown) {
+    return new ExplorationControl(this.db).revokeException(input);
+  }
   async credentialControlOrganization() {
     const row = (await this.db.query('SELECT app.control_bound_organization() AS id')).rows[0];
     return String(row?.id ?? '');
@@ -2332,31 +2345,20 @@ export class ContextService {
               String(row.kind),
             )
           : undefined;
+      // Copy validity in PostgreSQL so timestamp precision survives the review.
+      const inserted = await sql.query(
+        `INSERT INTO app.record_versions(organization_id,project_id,record_id,version,title,content,paths,state,created_by,
+          declared_repository_ref,declared_branch,declared_commit_sha,declared_migration_id,valid_from,valid_until)
+         SELECT organization_id,project_id,record_id,$2,title,content,paths,$3,$4,
+          declared_repository_ref,declared_branch,declared_commit_sha,declared_migration_id,valid_from,valid_until
+         FROM app.record_versions WHERE record_id=$1 AND version=$5
+         RETURNING version`,
+        [id, version, state, p.subjectId, expected],
+      );
+      if (inserted.rows.length !== 1) throw new AppError('NOT_FOUND', 404);
       await sql.query(
         'UPDATE app.records SET current_version=$2,state=$3,audience=$4 WHERE id=$1',
         [id, version, state, audience],
-      );
-      await sql.query(
-        `INSERT INTO app.record_versions(organization_id,project_id,record_id,version,title,content,paths,state,created_by,
-          declared_repository_ref,declared_branch,declared_commit_sha,declared_migration_id,valid_from,valid_until)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-        [
-          p.organizationId,
-          p.projectId,
-          id,
-          version,
-          row.title,
-          row.content,
-          row.paths,
-          state,
-          p.subjectId,
-          row.declared_repository_ref,
-          row.declared_branch,
-          row.declared_commit_sha,
-          row.declared_migration_id,
-          row.valid_from,
-          row.valid_until,
-        ],
       );
       const revision = first(
         (await sql.query('SELECT app.emit_change($1,$2,$3) AS revision', [id, version, state]))

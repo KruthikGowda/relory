@@ -6,6 +6,7 @@ import { projectName, userName, clientName, credentialState, timeLabel } from '.
 import { workspaceHref } from './workspace-route';
 import HandoffDrafts from './HandoffDrafts';
 import { ProjectSharing } from './ProjectSharing';
+import { ExplorationControls } from './ExplorationControls';
 
 export function ProjectsView({ data, project }: { data: Snapshot; project: string }) {
   const [search, setSearch] = useState('');
@@ -17,6 +18,7 @@ export function ProjectsView({ data, project }: { data: Snapshot; project: strin
   return (
     <section className="directory">
       <ProjectSharing data={data} project={project} />
+      <ExplorationControls data={data} project={project} />
       <div className="directory-toolbar">
         <span>{projects.length} projects in view</span>
         <label className="directory-search">
