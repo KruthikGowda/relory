@@ -60,6 +60,16 @@ export default defineConfig({
   ],
   build: {
     rolldownOptions: {
+      output: {
+        // Keep the lazy Atlas renderer small and cache the Three runtime as a
+        // separate async asset. This also avoids redownloading the renderer
+        // when the rest of the dashboard changes.
+        manualChunks(id) {
+          if (id.includes('/node_modules/three/examples/')) return 'three-controls';
+          if (id.includes('/node_modules/three/src/renderers/')) return 'three-renderer';
+          if (id.includes('/node_modules/three/src/')) return 'three-core';
+        },
+      },
       onwarn(warning, warn) {
         // Client-only application: React Server Component directives do not apply.
         if (warning.code === 'MODULE_LEVEL_DIRECTIVE') return;
