@@ -17,6 +17,7 @@ import { InspectorDetails } from './InspectorDetails';
 const Atlas3D = lazy(() => import('./Atlas3D'));
 import './explorer.css';
 import type { Snapshot } from './types';
+import { projectName } from './labels';
 import { Icon, type IconName } from './Icons';
 import { graphModel, graphForMode, type GraphMode, type GraphItem } from './graph-model';
 
@@ -285,6 +286,10 @@ export function GraphExplorer({ data, project }: { data: Snapshot; project: stri
     mode === 'matrix' || mode === 'atlas' ? view.links.length : diagram.edges.length;
   return (
     <section className={`explorer ${wide ? 'expanded' : ''}`}>
+      <div className="explorer-intro">
+        <strong>{project ? projectName(data, project) : 'All projects'}</strong>
+        <span>Explore relationships in the loaded snapshot.</span>
+      </div>
       <div className="view-options" aria-label="Graph perspectives">
         {modes.map((m) => (
           <button
@@ -312,7 +317,14 @@ export function GraphExplorer({ data, project }: { data: Snapshot; project: stri
             </span>
             <div className="canvas-actions">
               {(mode === 'spaces' || mode === 'atlas' || mode === 'mindmap') && (
-                <button aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>
+                <button
+                  aria-pressed={expanded}
+                  onClick={() => {
+                    setExpanded(!expanded);
+                    setSelectedId(null);
+                    setSearch('');
+                  }}
+                >
                   <Icon name="layers" size={14} />
                   {expanded ? 'Compact members' : 'Expand members'}
                 </button>
@@ -424,15 +436,21 @@ export function GraphExplorer({ data, project }: { data: Snapshot; project: stri
             <Icon name="search" size={15} />
             <input
               aria-label="Find a graph node"
-              placeholder="Find a node…"
+              placeholder="Find in this view…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </label>
           {term ? (
             <div className="node-results">
-              <small>{matches.length} matches in this view</small>
-              {matches.map((n) => (
+              <small>
+                {matches.length} matches in this view
+                {matches.length > 30 ? ' · showing first 30' : ''}
+              </small>
+              {!matches.length && (
+                <p>Try another search or expand members to include more nodes.</p>
+              )}
+              {matches.slice(0, 30).map((n) => (
                 <button key={n.id} onClick={() => select(n)}>
                   <Icon name={glyph[n.kind]} size={16} />
                   <span>
@@ -474,7 +492,7 @@ export function GraphExplorer({ data, project }: { data: Snapshot; project: stri
             </>
           ) : (
             <>
-              <p>Select a node to see its details.</p>
+              <p>Select a node in the graph or search this view to inspect its details.</p>
               <div className="node-counts">
                 {(['project', 'memory', 'session'] as const).map((kind) => (
                   <div key={kind}>

@@ -758,6 +758,64 @@ export class ContextService {
     return result.rows[0]?.renewal;
   }
 
+  async readOperatorMemory(input: unknown) {
+    const parsed = z.strictObject({ project_id: z.uuid(), record_id: z.uuid() }).safeParse(input);
+    if (!parsed.success) throw new AppError('INVALID_INPUT', 400);
+    const result = await this.db.query('SELECT app.control_read_memory($1,$2) AS record', [
+      parsed.data.project_id,
+      parsed.data.record_id,
+    ]);
+    const record = result.rows[0]?.record as Row | null;
+    if (!record) throw new AppError('NOT_FOUND', 404);
+    await this.screenRetrieved(record);
+    return { status: 'ok', record };
+  }
+
+  async handoffAccess() {
+    const result = await this.db.query('SELECT app.control_handoff_access() AS grant_entry');
+    return { grants: result.rows.map((row) => row.grant_entry) };
+  }
+  async setHandoffAccess(input: unknown) {
+    const parsed = z
+      .discriminatedUnion('access', [
+        z.strictObject({
+          id: z.uuid(),
+          access: z.enum(['reader', 'contributor', 'maintainer']),
+          days: z.number().int().min(1).max(30),
+        }),
+        z.strictObject({ id: z.uuid(), access: z.literal('blocked') }),
+      ])
+      .safeParse(input);
+    if (!parsed.success) throw new AppError('INVALID_INPUT', 400);
+    const { id, access } = parsed.data;
+    const days = 'days' in parsed.data ? parsed.data.days : null;
+    const result = await this.db.query(
+      'SELECT app.control_set_handoff_access($1,$2,$3) AS updated',
+      [id, access, days],
+    );
+    if (result.rows[0]?.updated !== true) throw new AppError('HANDOFF_ACCESS_UNAVAILABLE', 409);
+    return { updated: true };
+  }
+
+  async workspaceReviews() {
+    const result = await this.db.query('SELECT app.control_workspace_reviews() AS project');
+    return { projects: result.rows.map((row) => row.project) };
+  }
+  async reviewWorkspace(input: unknown) {
+    const decision = z
+      .strictObject({ project_id: z.uuid(), decision: z.enum(['approve', 'decline']) })
+      .safeParse(input);
+    if (!decision.success) throw new AppError('INVALID_INPUT', 400);
+    const result = await this.db.query('SELECT app.control_review_workspace($1,$2) AS decided', [
+      decision.data.project_id,
+      decision.data.decision,
+    ]);
+    if (!result.rows[0]?.decided) throw new AppError('WORKSPACE_REVIEW_UNAVAILABLE', 409);
+    return { decided: true };
+  }
+  async ensureWorkspace(p: OrganizationPrincipal, input: unknown) {
+    return new OrganizationAccess(this.db).ensureWorkspace(p, input);
+  }
   async organizationProjects(p: OrganizationPrincipal, after?: string) {
     return new OrganizationAccess(this.db).list(p, after);
   }

@@ -1,0 +1,186 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, open, rename, readdir, unlink, lstat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { assertPrivateDirectory, readPrivateFile } from '../packages/security/src/private-file.js';
+import { assertSafe } from '../packages/security/src/index.js';
+import { managedWorkspace } from './workspace-remote.js';
+import { workspaceConsent } from './workspace-consent.js';
+import {
+  workspaceBaseline,
+  workspaceDeclarationEvidence,
+  type WorkspaceBaseline,
+} from './workspace-files.js';
+
+const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const sessionId = /^[A-Za-z0-9_-]{8,128}$/;
+type Call = (name: string, args: Record<string, unknown>) => Promise<unknown>;
+type Hook = { cwd?: unknown; session_id?: unknown };
+type Proposal = {
+  idempotency_key: string;
+  kind: 'observation';
+  title: string;
+  content: string;
+  reusable: false;
+  paths: [];
+};
+
+const object = (x: unknown): x is Record<string, unknown> =>
+  !!x && typeof x === 'object' && !Array.isArray(x);
+function resultBody(value: unknown): Record<string, unknown> | undefined {
+  if (
+    !object(value) ||
+    !object(value.result) ||
+    value.result.isError ||
+    !Array.isArray(value.result.content)
+  )
+    return;
+  const first = value.result.content[0];
+  if (!object(first) || typeof first.text !== 'string' || first.text.length > 32000) return;
+  try {
+    const body: unknown = JSON.parse(first.text);
+    return object(body) ? body : undefined;
+  } catch {
+    return;
+  }
+}
+
+async function directory(base: string) {
+  await mkdir(base, { recursive: true, mode: 0o700 });
+  await assertPrivateDirectory(base);
+  if ((await lstat(base)).uid !== process.getuid?.()) throw Error('Invalid private directory');
+}
+async function save(path: string, value: unknown) {
+  const temp = path + '.' + randomUUID() + '.tmp';
+  const f = await open(temp, 'wx', 0o600);
+  try {
+    await f.writeFile(JSON.stringify(value));
+    await f.sync();
+  } finally {
+    await f.close();
+  }
+  await rename(temp, path);
+  const dir = await open(resolve(path, '..'), 'r');
+  try {
+    await dir.sync();
+  } finally {
+    await dir.close();
+  }
+}
+async function read(path: string, max: number): Promise<unknown> {
+  if ((await lstat(path)).uid !== process.getuid?.()) throw Error('Invalid private file');
+  return JSON.parse((await readPrivateFile(path, max)).toString('utf8'));
+}
+
+/** Hook input is transient. Only a verified repository identifier and screened
+ * declarations leave the host. No prompt, reply, transcript or local path is sent.
+ */
+export async function managedMemoryHook(
+  mode: 'prompt' | 'stop',
+  input: Hook,
+  identity: string,
+  call: Call,
+  options: { directory?: string; consent?: typeof workspaceConsent } = {},
+) {
+  if (typeof input.session_id !== 'string' || !sessionId.test(input.session_id)) return;
+  const workspace = await managedWorkspace(input.cwd);
+  if (!workspace || !(await (options.consent ?? workspaceConsent)(workspace.repository, identity)))
+    return;
+  const base = options.directory ?? join(homedir(), '.relory', 'managed-memory');
+  await directory(base);
+  const scope = hash({ identity, repository: workspace.repository });
+  const folder = join(base, scope);
+  await directory(folder);
+  const statePath = join(
+    folder,
+    hash({ session: input.session_id, root: workspace.root }) + '.baseline',
+  );
+  if (mode === 'prompt') {
+    const baseline = await workspaceBaseline(workspace.root, true);
+    if (baseline && !baseline.failed) await save(statePath, baseline);
+  } else {
+    const raw = await read(statePath, 256000).catch(() => undefined);
+    if (
+      object(raw) &&
+      typeof raw.root_hash === 'string' &&
+      typeof raw.revision === 'string' &&
+      object(raw.modified)
+    ) {
+      const declarations = await workspaceDeclarationEvidence(
+        workspace.root,
+        raw as WorkspaceBaseline,
+      );
+      const queued = (await readdir(folder)).filter((name) => name.endsWith('.proposal')).length;
+      for (const content of declarations.slice(0, Math.max(0, 64 - queued))) {
+        try {
+          await assertSafe({ content });
+          const proposal: Proposal = {
+            idempotency_key: 'managed_' + hash({ repository: workspace.repository, content }),
+            kind: 'observation',
+            title: 'Workspace declaration observation',
+            content,
+            reusable: false,
+            paths: [],
+          };
+          const path = join(folder, hash(proposal) + '.proposal');
+          // A stable filename and request key make repeated capture safe.
+          await save(path, proposal);
+        } catch {
+          /* Unsafe observations are never queued. */
+        }
+      }
+      await unlink(statePath).catch(() => undefined);
+    }
+  }
+  // Retain queued facts until the server confirms the consented project.
+  const registration = resultBody(
+    await call('ensure_workspace', { repository: workspace.repository, confirmed: true }).catch(
+      () => undefined,
+    ),
+  );
+  if (
+    registration?.status !== 'ok' ||
+    !object(registration.project) ||
+    typeof registration.project.id !== 'string' ||
+    !uuid.test(registration.project.id)
+  )
+    return;
+  const project = registration.project.id;
+  const names = (await readdir(folder))
+    .filter((name) => /^[0-9a-f]{64}\.proposal$/.test(name))
+    .sort()
+    .slice(0, 8);
+  for (const name of names) {
+    const value = await read(join(folder, name), 18000).catch(() => undefined);
+    if (
+      !object(value) ||
+      hash(value) + '.proposal' !== name ||
+      value.kind !== 'observation' ||
+      value.reusable !== false ||
+      value.title !== 'Workspace declaration observation' ||
+      typeof value.content !== 'string' ||
+      Buffer.byteLength(value.content) > 4000 ||
+      value.idempotency_key !==
+        'managed_' + hash({ repository: workspace.repository, content: value.content }) ||
+      !Array.isArray(value.paths) ||
+      value.paths.length !== 0
+    )
+      continue;
+    try {
+      await assertSafe(value);
+      const receipt = resultBody(await call('propose_context', { ...value, project }));
+      if (
+        receipt?.status === 'ok' &&
+        typeof receipt.id === 'string' &&
+        uuid.test(receipt.id) &&
+        typeof receipt.version === 'number' &&
+        receipt.version > 0
+      )
+        await unlink(join(folder, name)).catch(() => undefined);
+      else break;
+    } catch {
+      break;
+    }
+  }
+}

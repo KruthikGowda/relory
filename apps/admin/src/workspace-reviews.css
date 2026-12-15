@@ -1,0 +1,94 @@
+.shell .workspace-reviews {
+  margin: 0 0 24px;
+  padding: clamp(14px, 2vw, 24px);
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius-card);
+  background: var(--panel-surface);
+}
+
+.shell .workspace-reviews h2,
+.shell .workspace-review-row h3 {
+  margin: 0;
+  font-weight: 650;
+}
+
+.shell .workspace-reviews h2 {
+  font-size: 18px;
+}
+.shell .workspace-review-row h3 {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.shell .workspace-reviews p {
+  margin: 8px 0;
+  color: var(--console-muted);
+}
+.shell .workspace-reviews [role='alert'] {
+  color: #82491c;
+}
+
+.shell .workspace-review-title,
+.shell .workspace-review-actions,
+.shell .workspace-review-row dl {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.shell .workspace-reviews > .workspace-review-title {
+  justify-content: space-between;
+}
+.shell .workspace-review-row {
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius-control);
+}
+.shell .workspace-review-repo {
+  overflow-wrap: anywhere;
+}
+.shell .workspace-review-row dl {
+  align-items: flex-start;
+  gap: 8px 24px;
+  margin: 10px 0;
+}
+.shell .workspace-review-row dt {
+  color: var(--console-muted);
+  font-size: 12px;
+}
+.shell .workspace-review-row dd {
+  margin: 0;
+}
+.shell .workspace-review-state {
+  border-radius: 20px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--subtle-surface);
+  color: var(--action);
+}
+.shell .workspace-review-state:is(.overdue, .declined) {
+  background: #faedda;
+  color: #82491c;
+}
+.shell .workspace-review-confirm {
+  padding: 10px;
+  border-radius: var(--radius-control);
+  background: var(--subtle-surface);
+}
+.shell .workspace-review-history {
+  margin-top: 16px;
+}
+.shell .workspace-review-history summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+@media (max-width: 650px) {
+  .shell .workspace-review-actions button {
+    flex: 1;
+  }
+  .shell .workspace-reviews > .workspace-review-title {
+    align-items: flex-start;
+  }
+}

@@ -88,18 +88,46 @@ export const sendToTeammateSchema = z.discriminatedUnion('delivery', [
   z.strictObject({
     ...sendRouting,
     delivery: z.literal('status'),
+    project_id: uuid
+      .optional()
+      .describe('Current contributor or maintainer project to link to this handoff.'),
     request_id: uuid,
     update: coordinationUpdate,
   }),
   z.strictObject({
     ...sendRouting,
     delivery: z.literal('coordination'),
+    project_id: uuid
+      .optional()
+      .describe('Current contributor or maintainer project to link to this handoff.'),
     request_id: uuid,
     topics: routineTopics,
   }),
   z.strictObject({
     ...sendRouting,
     delivery: z.literal('message'),
+    project_id: uuid
+      .optional()
+      .describe(
+        'Project for a memory reference or project-linked note. Omit for a general note on a default teammate route.',
+      ),
+    note: z
+      .string()
+      .trim()
+      .min(1)
+      .max(700)
+      .refine(
+        (v) =>
+          Buffer.byteLength(v, 'utf8') <= 1000 &&
+          [...v].every((c) => c.charCodeAt(0) >= 32 && c.charCodeAt(0) !== 127),
+      )
+      .optional()
+      .describe(
+        'Short user-authored coordination text only. Exclude source excerpts, files, logs, credentials and private details.',
+      ),
+    memory_ref: sharedSourceSchema
+      .optional()
+      .describe('Project memory identifier and version only. No source text is copied.'),
     request_id: uuid.optional(),
     reply_to: uuid.optional(),
     source: sharedSourceSchema.optional(),
@@ -290,6 +318,7 @@ export class DirectHandoffs {
       rows.map((entry) => ({
         template: entry.template ?? entry.template_name,
         request: entry.request ?? entry.approved_request,
+        coordination_note: entry.coordination_note,
         teammate: entry.teammate ?? entry.recipient,
         handle: entry.teammate_handle ?? entry.recipient_handle,
         destination: entry.destination_project,
@@ -301,6 +330,7 @@ export class DirectHandoffs {
     // request or custom prose held for operator review.
     if (mode === 'templates' && p.scopes.includes('work:write')) {
       for (const entry of rows) {
+        if (entry.default_coordination === true) continue;
         entry.free_text = {
           action: 'draft_note',
           max_utf8_bytes: 1000,
@@ -334,7 +364,21 @@ export class DirectHandoffs {
     if (Boolean(input.recipient) === Boolean(input.team)) throw new AppError('INVALID_INPUT', 400);
     await assertSafe(input.recipient ?? input.team);
     const replyTo = input.delivery === 'message' ? input.reply_to : undefined;
-    if (input.team && replyTo) throw new AppError('INVALID_INPUT', 400);
+    if (input.team && (replyTo || input.project_id)) throw new AppError('INVALID_INPUT', 400);
+    const coordinationNote =
+      input.delivery === 'message' && (input.note !== undefined || input.memory_ref !== undefined);
+    if (
+      input.delivery === 'message' &&
+      ((coordinationNote &&
+        (input.team ||
+          (input.memory_ref && !input.project_id) ||
+          input.source ||
+          input.sections ||
+          replyTo)) ||
+        (input.project_id && !coordinationNote))
+    )
+      throw new AppError('INVALID_INPUT', 400);
+    if (input.delivery === 'message' && input.note) await assertSafe(input.note);
     const match = input.recipient
       ? await this.query('SELECT app.resolve_workstream_handoff($1,$2,$3,$4,$5,$6) AS result', [
           p.credentialId,
@@ -348,6 +392,22 @@ export class DirectHandoffs {
     if (input.recipient && !match) throw new AppError('NOT_FOUND', 404);
     if (match?.conflict) throw new AppError('HANDOFF_CONFLICT', 409);
     if (match?.ambiguous) throw new AppError('HANDOFF_RECIPIENT_AMBIGUOUS', 409);
+    if (input.delivery === 'message' && coordinationNote) {
+      if (!input.request_id) throw new AppError('INVALID_INPUT', 400);
+      const result = await this.query(
+        'SELECT app.send_project_coordination_note($1,$2,$3,$4,$5,$6,$7) AS result',
+        [
+          p.credentialId,
+          uuid.parse(match?.template_id),
+          input.request_id,
+          input.project_id ?? null,
+          input.note ?? null,
+          input.memory_ref?.id ?? null,
+          input.memory_ref?.version ?? null,
+        ],
+      );
+      return this.sendResult(result);
+    }
     const payload =
       input.delivery === 'status'
         ? input.update
@@ -373,6 +433,22 @@ export class DirectHandoffs {
         ],
       );
       if (result?.team_route_unavailable) throw new AppError('HANDOFF_TEAM_ROUTE_UNAVAILABLE', 409);
+      return this.sendResult(result);
+    }
+    if (input.project_id && input.delivery !== 'message') {
+      const result = await this.query(
+        'SELECT app.send_project_handoff($1,$2,$3,$4,$5,$6,$7,$8) AS result',
+        [
+          p.credentialId,
+          uuid.parse(match?.template_id),
+          input.request_id,
+          match?.workstream_id ?? null,
+          input.delivery,
+          JSON.stringify(payload),
+          replyTo ?? null,
+          input.project_id,
+        ],
+      );
       return this.sendResult(result);
     }
     const result = await this.query(

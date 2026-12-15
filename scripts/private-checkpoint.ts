@@ -1,3 +1,5 @@
+import { workspaceConsent, workspaceConsentIdentity } from './workspace-consent.js';
+import { managedWorkspace } from './workspace-remote.js';
 import { mkdir, open, rename, readdir, lstat, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -548,6 +550,15 @@ export async function nativePrompt(
   const { cwd: _cwd, ...content } = input;
   void _cwd;
   await assertSafeContextHook(content);
+  const remote =
+    organization && hasWorkspace && automaticCapture ? await managedWorkspace(host.cwd) : undefined;
+  const confirmed =
+    remote &&
+    (await workspaceConsent(
+      remote.repository,
+      workspaceConsentIdentity(connection.url, connection.token),
+    ).catch(() => false));
+  const inboxOnly = remote && !confirmed;
   const projectRoot =
     organization && hasWorkspace && host.harness === 'claude'
       ? await linkedWorktreeProjectRoot(host.cwd)
@@ -564,14 +575,26 @@ export async function nativePrompt(
         authorization: `Bearer ${connection.token}`,
         'content-type': 'application/json',
         'x-relory-harness': host.harness,
-        ...(organization && hasWorkspace && automaticCapture
+        ...(organization && hasWorkspace && automaticCapture && !inboxOnly
           ? { 'x-relory-ticket-brief': '1' }
           : {}),
       },
-      body: JSON.stringify({
-        ...input,
-        ...(organization && hasWorkspace ? { workspace: projectRoot ?? host.cwd } : {}),
-      }),
+      body: JSON.stringify(
+        inboxOnly
+          ? {
+              event: 'prompt',
+              harness: host.harness,
+              client_session_id: host.session,
+              checkpoint_version: 4,
+            }
+          : {
+              ...input,
+              ...(organization && hasWorkspace ? { workspace: projectRoot ?? host.cwd } : {}),
+              ...(remote && confirmed
+                ? { repository: remote.repository, workspace_confirmed: true }
+                : {}),
+            },
+      ),
     });
   let response = await send(host.harness === 'claude' ? 1800 : 1500).catch((error: unknown) => {
     if (host.harness !== 'claude') throw error;

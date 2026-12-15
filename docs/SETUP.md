@@ -36,7 +36,7 @@ For teammate onboarding, use a host you control and terminate HTTPS at a reverse
 2. Run the metadata collector with `npm run admin:collect -- ORGANIZATION_UUID --watch`, using the private migration or operator database connection. Build the console with `npm run admin:build`.
 3. Start the console with `npm run admin:dashboard`. To enable named credentials and requests, configure a separate PostgreSQL login with only `context_control`, bind that login to the organization in `app.control_login_bindings`, and put its connection URL in a mode-0600 private file. Set `RELORY_CONTROL_DATABASE_FILE` to that file’s path.
 4. Set the console’s `RELORY_ADMIN_PUBLIC_ORIGIN` to your exact HTTPS origin and `RELORY_PUBLIC_MCP_URL` to the same origin plus `/mcp`. Start the gateway with the same MCP URL, the loopback API and dashboard upstreams, and `RELORY_EXPOSE_DASHBOARD=true` if the console should be reachable through that proxy. Route HTTPS to the gateway’s loopback listener on port 3720. With the local example ports, the gateway command is shown below.
-5. Sign in with the locally generated operator token from `.local/admin/login-token`. Send teammates your host’s `/setup` URL. The one-line command requests access and uses macOS Keychain. Verify the requester’s identity and pairing code in **People & agents**, choose the projects, and approve. A teammate can rerun the command to resume an open request.
+5. Sign in with the locally generated operator token from `.local/admin/login-token`. Send teammates your host’s `/setup` URL. The browser page explains the pilot and enrollment process. Requests that prefer plain text receive the same one-line command, which requests access and uses macOS Keychain. Verify the requester’s identity and pairing code in **People & agents**, choose the projects, and approve. A teammate can rerun the command to resume an open request.
 
 For example, after building and provisioning the console, point the proxy at this process. Replace the example URL with your actual host.
 
@@ -51,6 +51,24 @@ node --import tsx apps/gateway/src/main.ts
 For the console’s database login, use your administrator tooling to create a dedicated login with a securely generated password. Grant only `context_control`, then insert its login name and the selected organization UUID into `app.control_login_bindings` from the migration or owner connection. The console refuses a binding that differs from its metadata snapshot.
 
 The installer detects supported clients available on the teammate’s PATH. It requires macOS and Node.js 22+ and may ask for native hook approval. Standard MCP connections also work with supported clients on other platforms.
+
+## Adding a repository to shared memory
+
+An enrolled developer opens a Git checkout with a credential-free HTTPS or SSH origin. Supported macOS hooks ask whether to add that repository to Relory. Choose **Yes** to create or join the shared project on the next eligible hook. Choose **No** to keep using the inbox without automatic registration or capture for that checkout. The Mac remembers the choice per server, credential and normalized repository. Credential rotation can prompt again. Relory uses the lowercased host and complete namespace, so GitHub and GitLab projects with the same short name stay separate.
+
+The pilot trusts the authenticated developer’s confirmation. It does not independently check GitHub or GitLab permissions. A custom MCP client must obtain consent before calling `ensure_workspace` with a canonical `repository` and `confirmed: true`. The server cannot verify that a custom client actually displayed the prompt. Enable this policy only for people trusted to join shared pilot workspaces. Existing manually named projects are not merged by folder name.
+
+A developer can contribute immediately. The managed hooks capture bounded changes to TypeScript declarations after a baseline exists. They do not backfill earlier work or upload transcripts. The agent can also submit screened project facts explicitly. The private retry queue keeps eligible proposals until receipt and uses stable request keys. The inbox operates independently of retries.
+
+In **Projects**, review new repositories on your own schedule. Day 30 marks a review overdue and keeps the project active. An explicit decline closes the workspace. In **Memory**, expand an eligible record to read its current contents. The operator needs a bound control connection and does not need a Git provider login.
+
+## Sharing across teams
+
+A project-linked delivery to another enrolled teammate can grant 30 days of read access immediately. Named routes use their source project. On a general teammate route, supply the actual sender project ID for a project-linked update, short screened message or versioned memory reference. A general note, status or coordination request on a default route without a project still works and grants no project access. Use existing team routes for team delivery. An inbox notification never authorizes the recipient’s agent to act.
+
+In **Projects → Handoff access**, an operator can block a temporary grant, change its role, or set a new duration of 1–30 days from the adjustment. Credential scopes still apply. A replay cannot extend the grant. A block survives later deliveries. Existing independent project memberships have their own controls.
+
+For an upgrade, apply migrations through 089 and release the API, gateway, dashboard, collector and client artifacts together. Serve the matching loader and runtime bundle from the same HTTPS origin. Existing managed installations use the daily updater. Restart clients that cache tools. Native marketplace distributions require an updated release.
 
 ## Native plugin distribution
 

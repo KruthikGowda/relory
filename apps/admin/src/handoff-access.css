@@ -1,0 +1,82 @@
+.shell .handoff-access {
+  margin: 0 0 24px;
+  padding: clamp(14px, 2vw, 24px);
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius-card);
+  background: var(--panel-surface);
+}
+.shell .handoff-access-heading,
+.shell .handoff-access-actions,
+.shell .handoff-access-row dl,
+.shell .handoff-access-row form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.shell .handoff-access-heading {
+  justify-content: space-between;
+}
+.shell .handoff-access h2,
+.shell .handoff-access h3 {
+  margin: 0;
+  font-weight: 650;
+}
+.shell .handoff-access h2 {
+  font-size: 18px;
+}
+.shell .handoff-access h3 {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.shell .handoff-access p {
+  color: var(--console-muted);
+  margin: 8px 0;
+}
+.shell .handoff-access [role='alert'] {
+  color: #82491c;
+}
+.shell .handoff-access summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.shell .handoff-access-row {
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius-control);
+}
+.shell .handoff-access-row dl {
+  gap: 8px 24px;
+  align-items: flex-start;
+}
+.shell .handoff-access-row dt {
+  color: var(--console-muted);
+  font-size: 12px;
+}
+.shell .handoff-access-row dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.shell .handoff-access-row form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.shell .handoff-access-row input {
+  max-width: 100px;
+  min-height: 40px;
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius-control);
+  padding: 8px;
+}
+.shell .handoff-access-confirm {
+  padding: 10px;
+  background: var(--subtle-surface);
+  border-radius: var(--radius-control);
+}
+@media (max-width: 650px) {
+  .shell .handoff-access-actions button {
+    flex: 1;
+  }
+}

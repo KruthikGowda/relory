@@ -1,6 +1,6 @@
 {
   "name": "@relory/pi",
-  "version": "0.1.9",
+  "version": "0.1.11",
   "private": true,
   "description": "Native Relory memory for Pi",
   "engines": {

@@ -1,0 +1,89 @@
+.journey-panel .table-title {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.journey-note {
+  color: var(--console-muted, #617367);
+  font-size: 13px;
+  line-height: 1.55;
+  padding: 0 var(--card-padding, 20px) 12px;
+  margin: 0;
+}
+.journey-toolbar,
+.journey-pagination {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 var(--card-padding, 20px) 16px;
+}
+.journey-toolbar .directory-search {
+  flex: 1 1 220px;
+}
+.journey-toolbar .directory-search input {
+  width: 100%;
+}
+.journey-toolbar select {
+  max-width: 100%;
+}
+.journey-pagination {
+  padding-top: 14px;
+  justify-content: flex-end;
+}
+.journey-pagination > span {
+  margin-right: auto;
+  font-size: 13px;
+  color: var(--console-muted, #617367);
+}
+.journey-panel .empty {
+  margin: 0 var(--card-padding, 20px) 16px;
+}
+.journey-panel .technical-id {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.journey-panel td:first-child {
+  white-space: normal;
+}
+.run-overview {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.run-overview .journey-toolbar {
+  padding-bottom: 0;
+}
+
+.shell .record-reader {
+  margin: 0 var(--card-padding, 20px) 16px;
+  padding: 16px;
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius-card);
+  background: var(--subtle-surface);
+}
+.shell .record-reader-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.shell .record-reader-heading h3 {
+  margin: 0;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+.shell .record-reader-heading p {
+  margin: 4px 0;
+  color: var(--console-muted);
+}
+.shell .record-reader-content {
+  margin: 12px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  line-height: 1.6;
+}
+.shell .record-read-button {
+  margin-top: 8px;
+}

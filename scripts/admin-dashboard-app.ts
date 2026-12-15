@@ -1,3 +1,4 @@
+import { acceptsSetupHtml, setupPage } from './setup-page.js';
 import { directComposeHtml, directComposeScript } from './direct-compose-page.js';
 import type { ContextService } from '../packages/application/src/index.js';
 import { AppError } from '../packages/domain/src/index.js';
@@ -149,6 +150,13 @@ export async function buildAdminDashboard(options: {
         return reply.code(401).send({ code: 'UNAUTHENTICATED' });
       if (!options.control) return reply.code(503).send({ code: 'CONTROL_UNAVAILABLE' });
     });
+    routes.post('/admin/record', (request) =>
+      options.control!.service.readOperatorMemory(request.body),
+    );
+    routes.get('/admin/workspace-reviews', () => options.control!.service.workspaceReviews());
+    routes.post('/admin/workspace-reviews', (request) =>
+      options.control!.service.reviewWorkspace(request.body),
+    );
     routes.get('/admin/exploration/:project', async (request) =>
       options.control!.service.explorationControl((request.params as { project: string }).project),
     );
@@ -194,6 +202,10 @@ export async function buildAdminDashboard(options: {
     );
     routes.post('/admin/direct-compose/send', { bodyLimit: 20000 }, (request) =>
       options.control!.service.sendDirectCompose(request.body),
+    );
+    routes.get('/admin/handoff-access', () => options.control!.service.handoffAccess());
+    routes.post('/admin/handoff-access', (request) =>
+      options.control!.service.setHandoffAccess(request.body),
     );
     routes.get('/admin/handoff-drafts', async () => ({
       drafts: await options.control!.service.listDirectHandoffDrafts(),
@@ -244,7 +256,11 @@ export async function buildAdminDashboard(options: {
   app.get('/setup', async (req, reply) => {
     if (!enrollmentEnabled || !publicOrigin || requestOrigin(req.headers.host) !== publicOrigin)
       return reply.code(404).send({ code: 'NOT_FOUND' });
-    return reply.type('text/plain; charset=utf-8').send((await setupCommand(publicOrigin)) + '\n');
+    const command = await setupCommand(publicOrigin);
+    reply.header('Vary', 'Accept');
+    return acceptsSetupHtml(req.headers.accept)
+      ? reply.type('text/html; charset=utf-8').send(setupPage(command, publicOrigin))
+      : reply.type('text/plain; charset=utf-8').send(command + '\n');
   });
   app.get('/relory-runtime.json', async () => {
     const runtime = await readFile(join(options.staticRoot, 'relory-runtime.mjs'));

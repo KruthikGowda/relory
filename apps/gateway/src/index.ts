@@ -4,6 +4,7 @@ const dashboardAssets = new Set([
   '/setup',
   '/relory-setup.mjs',
   '/relory-runtime.mjs',
+  '/relory-runtime-bundle.mjs',
   '/relory-runtime.json',
   '/admin/direct-compose',
   '/admin/direct-compose.js',
@@ -93,7 +94,9 @@ export function buildPublicGateway(
             '/admin/snapshot',
             '/admin/credentials',
             '/admin/access-requests',
+            '/admin/workspace-reviews',
             '/admin/handoff-drafts',
+            '/admin/handoff-access',
           ].includes(url)) ||
         (req.method === 'GET' &&
           /^\/admin\/exploration\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(url));
@@ -110,7 +113,10 @@ export function buildPublicGateway(
           '/admin/exploration/revoke',
           '/admin/enrollment',
           '/admin/access-requests',
+          '/admin/workspace-reviews',
+          '/admin/record',
           '/admin/handoff-drafts',
+          '/admin/handoff-access',
           '/enrollment/redeem',
           '/enrollment/request',
           '/enrollment/claim',

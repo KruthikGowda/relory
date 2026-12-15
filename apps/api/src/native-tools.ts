@@ -5,6 +5,7 @@ import { assertSafe } from '../../../packages/security/src/index.js';
 import { AppError, privateCheckpointInputSchema } from '../../../packages/domain/src/index.js';
 const internal = new Set(['context_hook', 'start_task', 'complete_task']);
 const writes = new Set([
+  'ensure_workspace',
   'draft_note',
   'checkpoint',
   'propose_context',
@@ -90,6 +91,9 @@ export function registerNativeTools(
                 : 'Coordination: pre_edit_check {task_id,paths}. Early peers/overflow: propose_context {project,kind,title,content}. Stop commits final facts. describe:true gives schema.';
     const description =
       guidance +
+      (allowed.includes('ensure_workspace')
+        ? ' Only after developer confirmation, ensure_workspace {repository:"host/group/name",confirmed:true} joins the shared project.'
+        : '') +
       (allowed.includes('handoff_inbox')
         ? ' handoff_inbox {view:"templates"} finds recipients.'
         : '') +

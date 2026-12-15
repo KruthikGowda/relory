@@ -66,7 +66,7 @@ export async function refreshRuntime(root: string, origin: string, fetchFile = d
   const runtime = join(root, 'runtime.mjs');
   const current = await readFile(runtime).catch(() => undefined);
   if (current && hash(current) === manifest.sha256) return;
-  const incoming = await fetchFile(origin, '/relory-runtime.mjs', 1024 * 1024);
+  const incoming = await fetchFile(origin, '/relory-runtime.mjs', 8 * 1024 * 1024);
   if (hash(incoming) !== manifest.sha256) throw Error('Relory update did not match its digest.');
   await replace(runtime, incoming);
 }
@@ -160,15 +160,21 @@ import { promisify } from 'node:util';
 const execute = promisify(execFile);
 export default function (pi) {
   pi.registerMcpServer('relory', ${JSON.stringify({ type: 'stdio', ...mcp('pi') })});
+  async function hook(mode, ctx) {
+    const probe = execute(${JSON.stringify(node)}, [...${JSON.stringify(args('prompt', 'pi'))}.slice(0, 1), mode, ${JSON.stringify(origin)}, 'pi'], { timeout: 8000 });
+    probe.child.stdin.end(JSON.stringify({ cwd: ctx.cwd, session_id: ctx.sessionManager.getSessionId() }));
+    return JSON.parse((await probe).stdout);
+  }
   pi.on('before_agent_start', async (_event, ctx) => {
     try {
-      const probe = execute(${JSON.stringify(node)}, ${JSON.stringify(args('prompt', 'pi'))}, { timeout: 8000 });
-      probe.child.stdin.end();
-      const notice = JSON.parse((await probe).stdout).systemMessage;
+      const notice = (await hook('prompt', ctx)).systemMessage;
       ctx.ui?.setStatus('relory', notice ?? '');
     } catch {
       ctx.ui?.setStatus('relory', '');
     }
+  });
+  pi.on('agent_before_settle', async (_event, ctx) => {
+    try { await hook('stop', ctx); } catch { /* advisory */ }
   });
 }
 `,

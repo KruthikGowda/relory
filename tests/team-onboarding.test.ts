@@ -1,3 +1,4 @@
+import { setupPage } from '../scripts/setup-page.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
@@ -260,6 +261,24 @@ test('the reusable setup command carries no credential and only the operator see
     expect(publicExamplep.headers['content-type']).toContain('text/plain');
     expect(publicExamplep.headers['cache-control']).toBe('no-store');
     expect(publicExamplep.body).toBe(listed.json().setup_command + '\n');
+
+    const setup = (accept: string) =>
+      app.inject({ method: 'GET', url: '/setup', headers: { ...headers, accept } });
+    const browser = await setup('text/html,application/xhtml+xml,*/*;q=0.8');
+    expect(browser.statusCode).toBe(200);
+    expect(browser.headers['content-type']).toContain('text/html');
+    expect(browser.headers.vary).toBe('Accept');
+    expect(browser.headers['cache-control']).toBe('no-store');
+    expect(browser.body).toContain('internal engineering pilot');
+    expect(browser.body).toContain('verification code');
+    expect(browser.body).toContain('href="/relory-setup.mjs"');
+    expect(browser.body).toContain(publicExamplep.body.trim().replaceAll('&', '&amp;'));
+    for (const accept of ['*/*', 'text/plain,text/html;q=0.1', 'text/html;q=0']) {
+      const cli = await setup(accept);
+      expect(cli.headers['content-type']).toContain('text/plain');
+      expect(cli.body).toBe(publicExamplep.body);
+    }
+
     expect(
       (
         await app.inject({ method: 'POST', url: '/enrollment/request', headers, payload: {} })
@@ -497,7 +516,128 @@ test('managed approvals require an explicit project selection or confirmed organ
       [organization.id],
     );
     expect(all.rows).toEqual([{ include_future_projects: true }]);
+    await f.owner.query(
+      'INSERT INTO app.operator_subject_profiles(organization_id,subject_id,display_name,username) VALUES ($1,$2,$3,$4),($5,$6,$7,$8)',
+      [
+        f.org,
+        f.subject,
+        'Existing teammate',
+        'existing-user',
+        f.otherOrg,
+        f.otherSubject,
+        'Other organization',
+        'other-user',
+      ],
+    );
+    const existingProof = 'c'.repeat(43);
+    const existingRequest = await control.requestAccess({
+      username: 'Existing-User',
+      proof: existingProof,
+    });
+    const duplicate = {
+      name: 'Managed setup',
+      username: 'Existing-User',
+      project_ids: [f.project],
+    };
+    const existingDecision = { id: existingRequest.id, pairing_code: existingRequest.pairing_code };
+    const matchingRequest = () =>
+      expect.objectContaining({
+        id: existingRequest.id,
+        existing_profile: expect.objectContaining({
+          id: f.subject,
+          username: 'existing-user',
+          disabled: false,
+          memberships: expect.arrayContaining([
+            { project_id: f.project, project_name: 'Provider', role: 'maintainer' },
+          ]),
+          memberships_truncated: false,
+        }),
+      });
+    expect(await control.listAccessRequests()).toEqual(expect.arrayContaining([matchingRequest()]));
+    await expect(
+      control.decideAccess({
+        ...existingDecision,
+        pairing_code:
+          (existingRequest.pairing_code[0] === '0' ? '1' : '0') +
+          existingRequest.pairing_code.slice(1),
+        credential: duplicate,
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(
+      control.decideAccess({ ...existingDecision, credential: duplicate }),
+    ).rejects.toMatchObject({ code: 'IDENTITY_ALREADY_EXISTS' });
+    await expect(
+      control.decideAccess({
+        ...existingDecision,
+        credential: { name: 'Managed setup', subject_id: f.otherSubject },
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(
+      await control.claimAccess({
+        id: existingRequest.id,
+        proof: existingProof,
+        credential_hash: 'c'.repeat(64),
+      }),
+    ).toEqual({ state: 'pending' });
+
+    const requests = async () => (await control.listAccessRequests()) as { id: string }[];
+    const foreignRequest = await control.requestAccess({
+      username: 'other-user',
+      proof: 'd'.repeat(43),
+    });
+    expect((await requests()).find((row) => row.id === foreignRequest.id)).not.toHaveProperty(
+      'existing_profile',
+    );
+
+    const subjectIds = async () =>
+      (
+        await f.owner.query('SELECT id FROM app.subjects WHERE organization_id=$1 ORDER BY id', [
+          f.org,
+        ])
+      ).rows;
+    const beforeRepair = await subjectIds();
+    await f.owner.query(
+      "UPDATE app.access_requests SET state='approved', approval=$2 WHERE id=$1",
+      [existingRequest.id, JSON.stringify(duplicate)],
+    );
+    expect((await requests()).find((row) => row.id === existingRequest.id)).toMatchObject({
+      approval_needs_repair: true,
+    });
+    await control.decideAccess({
+      ...existingDecision,
+      credential: { name: 'Managed setup', subject_id: f.subject, role: 'maintainer' },
+    });
+    expect((await requests()).find((row) => row.id === existingRequest.id)).toMatchObject({
+      approval_needs_repair: false,
+    });
+    await control.claimAccess({
+      id: existingRequest.id,
+      proof: existingProof,
+      credential_hash: 'c'.repeat(64),
+    });
+    const credential = await f.owner.query(
+      'SELECT subject_id, scopes FROM app.organization_credentials WHERE id=$1',
+      [existingRequest.id],
+    );
+    expect(credential.rows).toEqual([
+      { subject_id: f.subject, scopes: expect.arrayContaining(['context:read', 'context:review']) },
+    ]);
+    expect(await subjectIds()).toEqual(beforeRepair);
   } finally {
     await f.db.close();
   }
+});
+
+test('setup page explains ngrok and displays the command as inert text', () => {
+  const browser = setupPage(
+    '</textarea><script>alert(1)</script> &',
+    'https://pilot.ngrok-free.dev',
+  );
+  expect(browser).toContain('Why this link uses ngrok');
+  expect(browser).toContain('ngrok terminates HTTPS');
+  expect(browser).toContain('&lt;/textarea&gt;&lt;script&gt;alert(1)&lt;/script&gt; &amp;');
+  expect(browser).not.toContain('<script>');
+  expect(setupPage('fixture', 'https://pilot.example.test')).not.toContain(
+    'Why this link uses ngrok',
+  );
 });

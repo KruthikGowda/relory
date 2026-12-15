@@ -568,7 +568,7 @@ test('exact document text crosses only its existing audience with explicit redac
     expect(JSON.stringify(inbox)).not.toContain(omitted);
     expect(JSON.stringify(receipt)).not.toContain(omitted);
   }
-  expect(await call(outsider, 'handoff_inbox')).not.toHaveProperty('handoffs');
+  expect(await call(outsider, 'handoff_inbox')).toMatchObject({ handoffs: [] });
 
   if (process.env.RELORY_TEST_NATIVE_HANDOFFS === '1') {
     await rehearseClaudeMcpTool(origin + '/mcp', sender.token, {
@@ -1093,7 +1093,7 @@ test('in-chat handoff sends shared wording, replies in-thread, and holds unknown
   });
   expect(receipt).not.toHaveProperty('compose_url');
   expect(await call(sender, 'send_to_teammate', send)).toEqual(receipt);
-  expect(await call(outsider, 'handoff_inbox')).not.toHaveProperty('handoffs');
+  expect(await call(outsider, 'handoff_inbox')).toMatchObject({ handoffs: [] });
   const inbox = await call(recipient, 'handoff_inbox');
   expect(inbox).toMatchObject({
     handoffs: [expect.objectContaining({ id: receipt.id, request: exact + '\n[redacted]' })],
@@ -1256,7 +1256,7 @@ test('shared workstreams route parallel Claude and Codex chats without widening 
   expect((await inbox(devops, claude)).handoffs.map((row: Json) => row.id)).toEqual([a.id]);
   expect((await inbox(devopsCodex, codex)).handoffs.map((row: Json) => row.id)).toEqual([b.id]);
   expect((await inbox(devops, codex)).handoffs).toEqual([]);
-  expect(await call(outsider, 'handoff_inbox', { view: 'all' })).toMatchObject({ error: true });
+  expect(await call(outsider, 'handoff_inbox', { view: 'all' })).toMatchObject({ handoffs: [] });
   expect((await call(devops, 'handoff_inbox', { view: 'all' })).handoffs).toHaveLength(2);
 
   expect(await focus(devopsCodex, sameProject, 'portal')).toMatchObject({
@@ -1407,7 +1407,7 @@ test('approved team handoffs route to the full roster and preserve recipient acc
   });
   await expect(db.query(assign, [teamId, sender.id])).rejects.toThrow();
   await expect(db.query('SELECT * FROM app.handoff_team_members')).rejects.toThrow();
-  expect(await call(outsider, 'handoff_inbox', { view: 'teams' })).toMatchObject({ error: true });
+  expect(await call(outsider, 'handoff_inbox', { view: 'teams' })).toMatchObject({ teams: [] });
 
   const update = {
     team: 'devops',

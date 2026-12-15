@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import type { Snapshot } from './types';
-import { projectName, userName } from './labels';
+import { projectName, userName, timeLabel } from './labels';
 import { ActivityTable } from './ActivityTable';
 import { Icon } from './Icons';
 import { workspaceHref } from './workspace-route';
@@ -7,6 +8,26 @@ import { runWindowModel } from './run-model';
 const number = (n: number) => new Intl.NumberFormat('en').format(n);
 export default function LiveRuns({ data, project }: { data: Snapshot; project: string }) {
   const { runs, events, leases, transfers } = runWindowModel(data, project);
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('');
+  const [page, setPage] = useState(0);
+  const term = search.trim().toLowerCase();
+  const filtered = runs.filter(
+    (r) =>
+      (!status || r.status === status) &&
+      (!term ||
+        [r.label, userName(data, r.subject_id), projectName(data, r.project_id), r.harness]
+          .join(' ')
+          .toLowerCase()
+          .includes(term)),
+  );
+  const pages = Math.max(1, Math.ceil(filtered.length / 20));
+  const currentPage = Math.min(page, pages - 1);
+  const reset = () => {
+    setSearch('');
+    setStatus('');
+    setPage(0);
+  };
   const times = events
     .filter((e) => e.transport === 'mcp' && e.outcome === 'ok')
     .map((e) => e.duration_ms)
@@ -18,6 +39,12 @@ export default function LiveRuns({ data, project }: { data: Snapshot; project: s
   const measured = runs.filter((r) => r.usage !== null).length;
   return (
     <div className="live-runs">
+      <p className="journey-note">
+        {project ? projectName(data, project) : 'All projects'} · Registered runs and their observed
+        activity windows.
+        {data.coverage?.events_truncated &&
+          ' Activity and transfer metrics use the limited event sample.'}
+      </p>
       <div className="metrics">
         {[
           [
@@ -91,76 +118,152 @@ export default function LiveRuns({ data, project }: { data: Snapshot; project: s
           </div>
         )}
       </section>
-      <section className="table-panel">
+      <section className="table-panel journey-panel">
         <div className="table-title">
           <h2>Agent runs</h2>
           <span className="count-chip">{runs.length} registered runs</span>
         </div>
-        <p className="run-note">
+        <p className="journey-note">
           Token counts come from the harness. MCP latency covers server processing.
         </p>
-        <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                {[
-                  'Task / project',
-                  'Agent / owner',
-                  'State',
-                  'Input / output',
-                  'Cache read / write',
-                  'Accounting units',
-                ].map((t) => (
-                  <th key={t}>{t}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {runs.map((r) => (
-                <tr key={r.id}>
-                  <td>
-                    <b>{r.label}</b>
-                    <small>{projectName(data, r.project_id)}</small>
-                  </td>
-                  <td>
-                    <b>
-                      {r.harness === 'claude_desktop_code' ? 'Claude Desktop Code' : 'Codex CLI'}
-                    </b>
-                    <small>{userName(data, r.subject_id)}</small>
-                  </td>
-                  <td>
-                    <span className={`status-pill ${r.status === 'failed' ? 'warning' : ''}`}>
-                      {r.status.replaceAll('_', ' ')}
-                    </span>
-                  </td>
-                  <td>
-                    {r.usage ? (
-                      <>
-                        <b>
-                          {number(r.usage.input_tokens)} / {number(r.usage.output_tokens)}
-                        </b>
-                        <small>Measured tokens</small>
-                      </>
-                    ) : (
-                      'Unavailable'
-                    )}
-                  </td>
-                  <td>
-                    {r.usage
-                      ? `${r.usage.cache_read_tokens === null ? '—' : number(r.usage.cache_read_tokens)} / ${r.usage.cache_write_tokens === null ? '—' : number(r.usage.cache_write_tokens)}`
-                      : '—'}
-                  </td>
-                  <td>
-                    {r.usage
-                      ? `${number(r.usage.accounting_units)} ${r.harness === 'claude_desktop_code' ? 'model requests' : 'completed turns'}`
-                      : '—'}
-                  </td>
-                </tr>
+        {runs.length > 0 && (
+          <div className="journey-toolbar">
+            <label className="directory-search">
+              <Icon name="search" size={16} />
+              <input
+                type="search"
+                aria-label="Search agent runs"
+                placeholder="Search task, owner or project"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(0);
+                }}
+              />
+            </label>
+            <select
+              aria-label="Run state"
+              value={status}
+              onChange={(e) => {
+                setStatus(e.target.value);
+                setPage(0);
+              }}
+            >
+              <option value="">All states</option>
+              {[...new Set(runs.map((r) => r.status))].map((s) => (
+                <option key={s} value={s}>
+                  {s.replaceAll('_', ' ')}
+                </option>
               ))}
-            </tbody>
-          </table>
-        </div>
-        {!runs.length && <div className="empty">No local runs registered for this project.</div>}
+            </select>
+            {(search || status) && (
+              <button className="secondary" onClick={reset}>
+                Clear filters
+              </button>
+            )}
+          </div>
+        )}
+        {filtered.length > 0 && (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  {[
+                    'Task / project',
+                    'Agent / owner',
+                    'State',
+                    'Input / output',
+                    'Cache read / write',
+                    'Accounting units',
+                  ].map((t) => (
+                    <th key={t}>{t}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.slice(currentPage * 20, (currentPage + 1) * 20).map((r) => (
+                  <tr key={r.id}>
+                    <td>
+                      <b>{r.label}</b>
+                      <small>{projectName(data, r.project_id)}</small>
+                      <small>Started {timeLabel(r.started_at)}</small>
+                      {r.finished_at && <small>Finished {timeLabel(r.finished_at)}</small>}
+                    </td>
+                    <td>
+                      <b>
+                        {r.harness === 'claude_desktop_code' ? 'Claude Desktop Code' : 'Codex CLI'}
+                      </b>
+                      <small>{userName(data, r.subject_id)}</small>
+                    </td>
+                    <td>
+                      <span className={`status-pill ${r.status === 'failed' ? 'warning' : ''}`}>
+                        {r.status.replaceAll('_', ' ')}
+                      </span>
+                    </td>
+                    <td>
+                      {r.usage ? (
+                        <>
+                          <b>
+                            {number(r.usage.input_tokens)} / {number(r.usage.output_tokens)}
+                          </b>
+                          <small>Measured tokens</small>
+                        </>
+                      ) : (
+                        'Unavailable'
+                      )}
+                    </td>
+                    <td>
+                      {r.usage
+                        ? `${r.usage.cache_read_tokens === null ? '—' : number(r.usage.cache_read_tokens)} / ${r.usage.cache_write_tokens === null ? '—' : number(r.usage.cache_write_tokens)}`
+                        : '—'}
+                    </td>
+                    <td>
+                      {r.usage
+                        ? `${number(r.usage.accounting_units)} ${r.harness === 'claude_desktop_code' ? 'model requests' : 'completed turns'}`
+                        : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {!filtered.length && (
+          <div className="empty">
+            {runs.length
+              ? 'No runs match these filters.'
+              : data.observations?.status === 'unavailable'
+                ? 'Run observations are unavailable.'
+                : 'No local runs registered in this scope.'}
+            {runs.length > 0 && (
+              <button className="secondary" onClick={reset}>
+                Clear filters
+              </button>
+            )}
+          </div>
+        )}
+        {pages > 1 && (
+          <div className="journey-pagination">
+            <span aria-live="polite">
+              {currentPage * 20 + 1}–{Math.min((currentPage + 1) * 20, filtered.length)} of{' '}
+              {filtered.length}
+            </span>
+            <button
+              className="secondary"
+              disabled={!currentPage}
+              onClick={() => setPage(currentPage - 1)}
+            >
+              Previous
+            </button>
+            <button
+              className="secondary"
+              disabled={currentPage === pages - 1}
+              onClick={() => setPage(currentPage + 1)}
+            >
+              Next
+            </button>
+          </div>
+        )}
         <p className="run-note">
           Usage updated{' '}
           {data.observations?.generated_at
@@ -205,7 +308,7 @@ export default function LiveRuns({ data, project }: { data: Snapshot; project: s
         </div>
         <p className="run-note">Leases are advisory.</p>
       </section>
-      <ActivityTable data={data} events={events} />
+      <ActivityTable data={data} events={events} project={project} />
     </div>
   );
 }

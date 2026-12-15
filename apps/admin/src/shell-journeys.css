@@ -1,0 +1,233 @@
+.shell .page-header {
+  margin-bottom: 20px;
+  align-items: flex-start;
+}
+
+.shell .page-header h1 {
+  margin: 0 0 4px;
+  font-weight: 650;
+  color: var(--console-ink);
+}
+
+.shell .page-header p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--console-muted);
+}
+
+.shell .page-header > button {
+  flex-shrink: 0;
+}
+
+.shell .scope-toolbar {
+  padding: 10px 12px;
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius-control);
+  background: var(--panel-surface);
+  flex-wrap: wrap;
+}
+
+.shell .freshness {
+  color: var(--console-muted);
+  font-size: 13px;
+}
+
+.shell .freshness.stale {
+  color: #825619;
+}
+
+.shell .journey-start {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.shell .journey-start a,
+.shell .journey-onboarding {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius-card);
+  background: var(--panel-surface);
+}
+
+.shell .journey-start a {
+  color: var(--console-ink);
+  text-decoration: none;
+}
+
+.shell .journey-start a:hover {
+  border-color: var(--action);
+}
+
+.shell .journey-start a > .icon {
+  margin-left: auto;
+  color: var(--action);
+}
+
+.shell .journey-start strong,
+.shell .journey-start small {
+  display: block;
+}
+
+.shell .journey-start small,
+.shell .journey-onboarding p {
+  margin: 2px 0 0;
+  color: var(--console-muted);
+  font-size: 13px;
+}
+
+.shell .journey-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: var(--radius-control);
+  background: var(--subtle-surface);
+  color: var(--action);
+}
+
+.shell .journey-heading,
+.shell :is(.journey-projects, .journey-people) .directory-toolbar h2,
+.shell .journey-onboarding h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.shell .journey-heading {
+  margin-bottom: 12px;
+}
+
+.shell .journey-onboarding {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+  border-left: 4px solid var(--action);
+}
+
+.shell :is(.journey-projects, .journey-people) .directory-toolbar {
+  flex-wrap: wrap;
+}
+
+.shell :is(.journey-projects, .journey-people) .directory-toolbar > div > span {
+  font-size: 13px;
+  color: var(--console-muted);
+}
+
+.shell .journey-projects .project-actions {
+  flex-wrap: wrap;
+}
+
+.shell .journey-projects .project-card h3 {
+  min-height: 0;
+  overflow-wrap: anywhere;
+}
+
+.shell .journey-projects .project-card-stats {
+  flex-wrap: wrap;
+}
+
+.shell .journey-people .profile-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: #825619;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 650px) {
+  .shell .journey-mobile-nav {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 8px;
+    margin-bottom: 20px;
+  }
+
+  .shell .journey-mobile-nav .brand {
+    width: auto;
+    margin: 0 auto 0 0;
+    gap: 4px;
+  }
+
+  .shell .journey-mobile-nav .brand img {
+    width: 30px;
+    height: 30px;
+  }
+
+  .shell .journey-mobile-nav .brand .wordmark {
+    font-size: 22px;
+  }
+
+  .shell .journey-mobile-nav .mobile-section-select {
+    min-width: 0;
+  }
+
+  .shell .journey-mobile-nav select {
+    min-height: 40px;
+    max-width: 135px;
+    border: 1px solid var(--console-line);
+    border-radius: var(--radius-control);
+    color: var(--console-ink);
+    background-color: var(--panel-surface);
+  }
+
+  .shell .journey-mobile-nav button {
+    min-height: 40px;
+    padding: 8px;
+  }
+
+  .shell .journey-start {
+    grid-template-columns: 1fr;
+  }
+
+  .shell .journey-onboarding .link-button {
+    width: 100%;
+  }
+}
+
+.shell .journey-project-controls {
+  margin: 24px 0;
+}
+
+.shell .journey-project-controls h2 {
+  margin: 0 0 12px;
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.shell .journey-project-controls .project-sharing form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.shell .journey-project-controls .project-sharing form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.shell .journey-project-controls .project-sharing form label:has(input[type='checkbox']) {
+  flex-direction: row;
+  align-items: center;
+}
+
+.shell .scope-toolbar:not(:has(.filter)) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  justify-content: flex-start;
+}
+
+.shell :is(.journey-projects, .journey-people) .directory-toolbar h2 {
+  display: block;
+  margin-bottom: 2px;
+}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Icon } from './Icons';
 
 type Draft = {
@@ -17,16 +17,25 @@ export default function HandoffDrafts() {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
 
-  useEffect(() => {
-    const load = async () => {
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'unavailable'>('loading');
+  const load = useCallback(async () => {
+    try {
       const response = await fetch('/admin/handoff-drafts', { cache: 'no-store' });
-      if (response.ok) setDrafts((await response.json()).drafts);
-    };
-    const refresh = () => void load().catch(() => undefined);
+      if (!response.ok) throw Error();
+      setDrafts((await response.json()).drafts);
+      setLoadState('ready');
+    } catch {
+      setLoadState('unavailable');
+      setConfirmed('');
+    }
+  }, []);
+
+  useEffect(() => {
+    const refresh = () => void load();
     refresh();
     const timer = window.setInterval(refresh, 30_000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [load]);
 
   const send = async (draft: Draft) => {
     setBusy(true);
@@ -46,42 +55,62 @@ export default function HandoffDrafts() {
       setConfirmed('');
       setStatus(`Queued for ${draft.recipient}.`);
     } catch {
+      setConfirmed('');
       setStatus('This draft could not be sent. Review the current draft before trying again.');
+      await load();
     } finally {
       setBusy(false);
     }
   };
 
-  if (!drafts.length && !status) return null;
   return (
     <section className="table-panel credential-secret" aria-label="Teammate handoff drafts">
       <h2>Teammate handoff drafts</h2>
-      {drafts.map((draft) => (
-        <article key={draft.id}>
-          <p>
-            <strong className="flow-label">
-              {draft.sender} <Icon name="arrow" size={15} /> {draft.recipient}
-            </strong>{' '}
-            · {draft.destination}
-          </p>
-          <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{draft.body}</p>
-          {draft.reply_to && <p>Reply to an existing handoff</p>}
-          <div className="credential-actions">
-            <label>
-              <input
-                type="checkbox"
-                checked={confirmed === draft.id}
-                onChange={(event) => setConfirmed(event.target.checked ? draft.id : '')}
-              />
-              I verified this note is coordination text approved for this teammate and contains no
-              source material.
-            </label>
-            <button disabled={busy || confirmed !== draft.id} onClick={() => void send(draft)}>
-              Approve and send
-            </button>
-          </div>
-        </article>
-      ))}
+      {loadState === 'loading' && <p role="status">Loading handoff drafts…</p>}
+      {loadState === 'unavailable' && (
+        <>
+          <p role="alert">Handoff drafts are unavailable.</p>
+          <button
+            onClick={() => {
+              setLoadState('loading');
+              void load();
+            }}
+          >
+            Retry
+          </button>
+        </>
+      )}
+      {loadState === 'ready' && drafts.length === 0 && <p>No handoff drafts to review.</p>}
+      {loadState === 'ready' &&
+        drafts.map((draft) => (
+          <article key={draft.id + ':' + draft.digest}>
+            <p>
+              <strong className="flow-label">
+                {draft.sender} <Icon name="arrow" size={15} /> {draft.recipient}
+              </strong>{' '}
+              · {draft.destination}
+            </p>
+            <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{draft.body}</p>
+            {draft.reply_to && <p>Reply to an existing handoff</p>}
+            <div className="credential-actions">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={confirmed === draft.digest}
+                  onChange={(event) => setConfirmed(event.target.checked ? draft.digest : '')}
+                />
+                I verified this note is coordination text approved for this teammate and contains no
+                source material.
+              </label>
+              <button
+                disabled={busy || confirmed !== draft.digest}
+                onClick={() => void send(draft)}
+              >
+                Approve and send
+              </button>
+            </div>
+          </article>
+        ))}
       <p role="status">{status}</p>
     </section>
   );

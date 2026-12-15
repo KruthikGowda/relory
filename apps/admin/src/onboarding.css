@@ -1,0 +1,120 @@
+.access-queue {
+  overflow: visible;
+  padding: clamp(16px, 3vw, 26px);
+}
+.access-panel-heading,
+.access-setup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.access-panel-heading h2 {
+  margin: 0 0 4px;
+}
+.access-panel-heading p,
+.access-queue > p,
+.access-request-person > span,
+.access-request-status time {
+  margin: 0;
+  color: #50645b;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.access-queue > p {
+  margin-top: 16px;
+}
+.access-setup-actions {
+  justify-content: flex-start;
+  margin-block: 16px;
+}
+.access-setup-actions > a {
+  color: #155744;
+  font-weight: 650;
+  text-underline-offset: 0.2em;
+}
+.access-request-list,
+.access-memberships {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.access-request {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(10rem, auto) auto;
+  gap: 12px 18px;
+  align-items: start;
+  padding: 14px 0;
+  border-top: 1px solid #dce5de;
+}
+.access-request-person,
+.access-request-status {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.access-request-person > strong {
+  font-size: 1rem;
+}
+.access-request-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.access-request-actions button {
+  min-height: 40px;
+  padding: 7px 12px;
+  font-size: 0.875rem;
+}
+.access-state {
+  border-radius: 5px;
+  background: #edf2ef;
+  color: #334f42;
+  padding: 3px 8px;
+  font-size: 0.8125rem;
+  font-weight: 650;
+}
+.access-state-repair,
+.access-state-pending {
+  background: #fff0d4;
+  color: #725010;
+}
+.access-state-claimed {
+  background: #e0f2e8;
+  color: #1f5e45;
+}
+.access-request-warning {
+  color: #765112;
+  margin: 4px 0 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.access-manual-entry {
+  margin-block: 12px 20px;
+}
+.access-memberships {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+.access-memberships li {
+  display: flex;
+  gap: 10px;
+  padding: 6px 9px;
+  border: 1px solid #cedbd2;
+  border-radius: 6px;
+  font-size: 0.875rem;
+}
+.access-memberships strong {
+  color: #245c48;
+}
+@media (max-width: 760px) {
+  .access-request {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

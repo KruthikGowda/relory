@@ -96,3 +96,69 @@ test('public ingress forwards only MCP/Stop and never admin, database, spoofed o
     await new Promise<void>((r) => backend.close(() => r()));
   }
 });
+
+test('dashboard workspace reviews and record routes are method-scoped and runtime bundle is public', async () => {
+  const seen: { path: string; method: string; headers: Record<string, unknown> }[] = [];
+  const backend = createServer((req, res) => {
+    const path = req.url ?? '';
+    seen.push({ path, method: req.method ?? '', headers: req.headers });
+    const publicAsset = path === '/relory-runtime-bundle.mjs';
+    res.writeHead(publicAsset || req.headers.cookie ? 200 : 401, {
+      'content-type': 'application/json',
+    });
+    res.end('{}');
+  });
+  await new Promise<void>((r) => backend.listen(0, '127.0.0.1', r));
+  const a = backend.address();
+  if (!a || typeof a === 'string') throw Error();
+  const origin = `http://127.0.0.1:${a.port}`;
+  const gateway = buildPublicGateway('https://pilot.example.test/mcp', origin, origin);
+  await new Promise<void>((r) => gateway.listen(0, '127.0.0.1', r));
+  const b = gateway.address();
+  if (!b || typeof b === 'string') throw Error();
+  const call = (path: string, method: string, headers: Record<string, string> = {}) =>
+    new Promise<number>((resolve, reject) => {
+      const req = httpRequest(
+        `http://127.0.0.1:${b.port}${path}`,
+        {
+          method,
+          headers: { host: 'pilot.example.test', ...headers },
+        },
+        (res) => {
+          res.resume();
+          res.once('end', () => resolve(res.statusCode ?? 0));
+        },
+      );
+      req.once('error', reject);
+      req.end(method === 'POST' ? '{}' : undefined);
+    });
+  const cookie = '__Host-relory_admin=' + 'a'.repeat(43);
+  const browser = { origin: 'https://pilot.example.test', cookie };
+  try {
+    expect(await call('/relory-runtime-bundle.mjs', 'GET')).toBe(200);
+    expect(seen.at(-1)?.path).toBe('/relory-runtime-bundle.mjs');
+    expect(await call('/relory-runtime-bundle.mjs', 'HEAD')).toBe(200);
+    expect(await call('/relory-runtime-bundle.mjs', 'POST', browser)).toBe(404);
+    expect(await call('/admin/workspace-reviews', 'GET')).toBe(401);
+    expect(await call('/admin/workspace-reviews', 'GET', { cookie })).toBe(200);
+    expect(await call('/admin/handoff-access', 'GET')).toBe(401);
+    expect(await call('/admin/handoff-access', 'GET', { cookie })).toBe(200);
+    expect(await call('/admin/handoff-access/extra', 'GET', browser)).toBe(404);
+    for (const path of ['/admin/workspace-reviews', '/admin/record', '/admin/handoff-access']) {
+      expect(await call(path, 'POST', { cookie })).toBe(403);
+      expect(await call(path, 'POST', { ...browser, origin: 'https://wrong.test' })).toBe(403);
+      expect(await call(path, 'POST', browser)).toBe(200);
+      expect(seen.at(-1)).toMatchObject({
+        path,
+        method: 'POST',
+        headers: { cookie, origin: browser.origin },
+      });
+    }
+    expect(await call('/admin/record', 'GET', browser)).toBe(404);
+    expect(await call('/admin/workspace-reviews/extra', 'GET', browser)).toBe(404);
+    expect(await call('/relory-runtime-bundle.mjs/extra', 'GET')).toBe(404);
+  } finally {
+    await new Promise<void>((r) => gateway.close(() => r()));
+    await new Promise<void>((r) => backend.close(() => r()));
+  }
+});

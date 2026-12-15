@@ -131,6 +131,7 @@ export type Snapshot = {
     state: string;
     audience: string;
     current_version: number;
+    readable?: boolean;
     title?: string;
     created_by?: string;
     created_at?: string;

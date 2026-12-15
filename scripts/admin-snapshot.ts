@@ -11,10 +11,11 @@ export async function collectAdminSnapshot(sql: Sql, organization: string) {
   const projects = await rows(
     'SELECT id,name,share_contracts,share_agent_contracts,share_reusable_context FROM app.projects WHERE organization_id=$1 ORDER BY name,id LIMIT 101',
   );
-  const records =
-    await rows(`SELECT r.id,r.project_id,r.kind,r.state,r.audience,r.current_version,v.title,v.created_by,v.created_at
+  const records = await rows(`SELECT r.id,r.project_id,r.kind,r.state,r.audience,r.current_version,
+    CASE WHEN eligibility.readable THEN v.title END AS title,eligibility.readable,v.created_by,v.created_at
     FROM app.records r LEFT JOIN app.record_versions v ON v.record_id=r.id AND v.project_id=r.project_id AND v.organization_id=r.organization_id AND v.version=r.current_version
-    WHERE r.organization_id=$1 ORDER BY r.id LIMIT 401`);
+    CROSS JOIN LATERAL (SELECT app.operator_memory_eligible(r,v) AS readable) eligibility
+    WHERE r.organization_id=$1 ORDER BY v.created_at DESC NULLS LAST,r.id LIMIT 401`);
   const dependencies = await rows(
     'SELECT consumer_project_id,provider_project_id FROM app.dependencies WHERE organization_id=$1 ORDER BY consumer_project_id,provider_project_id LIMIT 501',
   );
@@ -46,11 +47,15 @@ export async function collectAdminSnapshot(sql: Sql, organization: string) {
   const work_leases =
     await rows(`SELECT l.id,l.project_id,l.session_id,l.paths,l.version,l.expires_at,l.finished_at,t.created_at
     FROM app.work_leases l LEFT JOIN app.lifecycle_tasks t ON t.lease_id=l.id AND t.organization_id=l.organization_id AND t.project_id=l.project_id
-    WHERE l.organization_id=$1 AND l.expires_at>clock_timestamp()-interval '1 day'
+    WHERE l.organization_id=$1 AND NOT EXISTS (
+      SELECT 1 FROM app.projects p WHERE p.id=l.project_id AND p.workspace_repository IS NOT NULL
+    ) AND l.expires_at>clock_timestamp()-interval '1 day'
     ORDER BY l.expires_at DESC,l.id LIMIT 101`);
   const events =
     await rows(`SELECT id,project_id,subject_id,session_id,operation,transport,outcome,client_family,input_bytes,output_bytes,duration_ms,records,created_at
-    FROM app.activity_events WHERE organization_id=$1 ORDER BY created_at DESC,id LIMIT 201`);
+    FROM app.activity_events a WHERE organization_id=$1 AND NOT EXISTS (
+      SELECT 1 FROM app.projects p WHERE p.id=a.project_id AND p.workspace_repository IS NOT NULL
+    ) ORDER BY created_at DESC,id LIMIT 201`);
   const totals = await rows(`SELECT count(*)::int AS requests,
     count(*) FILTER(WHERE outcome<>'ok')::int AS failures,
     coalesce(sum(input_bytes) FILTER(WHERE operation IN ('propose_context','complete_task') AND outcome='ok' AND jsonb_array_length(records)>0),0)::text AS published_bytes,
@@ -78,6 +83,7 @@ export async function collectAdminSnapshot(sql: Sql, organization: string) {
       await assertSafe({ title: record.title });
     } catch {
       record.title = 'Title withheld by content policy';
+      record.readable = false;
     }
   }
   return {

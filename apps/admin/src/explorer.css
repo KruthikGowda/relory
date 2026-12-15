@@ -508,3 +508,41 @@
   --xy-background-color-default: transparent;
   background: transparent;
 }
+
+.explorer-intro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  padding: 16px 20px 4px;
+  color: #31523a;
+  font-size: 14px;
+}
+.explorer-intro span {
+  color: #617367;
+  font-size: 13px;
+}
+.explorer .view-options {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.explorer .view-options button {
+  gap: 8px;
+  font-size: 12px;
+}
+.explorer .inspector p,
+.explorer .inspector .node-results button {
+  font-size: 13px;
+}
+.explorer .inspector small {
+  font-size: 11px;
+}
+@media (max-width: 1200px) {
+  .explorer .view-options {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 650px) {
+  .explorer .view-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

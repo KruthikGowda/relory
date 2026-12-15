@@ -1,6 +1,19 @@
+import { z } from 'zod';
 import { AppError, scopes, uuid, type Principal, type Scope } from '../../domain/src/index.js';
-import { tokenDigest } from '../../security/src/index.js';
+import { assertSafe, tokenDigest } from '../../security/src/index.js';
 import type { Database } from '../../storage/src/index.js';
+export const workspaceRequestSchema = z.strictObject({
+  confirmed: z.literal(true),
+  repository: z
+    .string()
+    .max(240)
+    .regex(/^(?:[a-z0-9][a-z0-9-]*\.)+[a-z][a-z0-9-]*(?:\/[a-z0-9_-][a-z0-9_.-]*){2,}$/i)
+    .refine(
+      (value) =>
+        !value.toLowerCase().endsWith('.git') && !value.includes('..') && !value.endsWith('.'),
+    ),
+});
+
 export type OrganizationPrincipal = Readonly<{
   organizationId: string;
   subjectId: string;
@@ -24,6 +37,18 @@ export class OrganizationAccess {
       credentialId: String(row.credential_id),
       scopes: (row.scopes as string[]).filter((s): s is Scope => scopes.includes(s as Scope)),
     };
+  }
+  async ensureWorkspace(p: OrganizationPrincipal, input: unknown) {
+    const parsed = workspaceRequestSchema.safeParse(input);
+    if (!parsed.success) throw new AppError('INVALID_INPUT', 400);
+    await assertSafe(parsed.data);
+    const result = await this.db.query('SELECT app.request_workspace($1,$2) AS workspace', [
+      p.credentialId,
+      parsed.data.repository.toLowerCase(),
+    ]);
+    const workspace = result.rows[0]?.workspace;
+    if (!workspace) throw new AppError('FORBIDDEN', 403);
+    return workspace as Record<string, unknown>;
   }
   async list(p: OrganizationPrincipal, after?: string) {
     const rows = (
@@ -56,8 +81,33 @@ export class OrganizationAccess {
     const task = uuid.safeParse(input.task_id ?? capsule?.task_id);
     const explicit = typeof input.project === 'string' ? input.project : undefined;
     let project: string | undefined;
+    // Non-prompt events must stay with their original task even in a nested
+    // checkout or when a different repository has the same directory name.
+    if (!explicit && input.event && input.event !== 'prompt' && (host || task.success)) {
+      const binding = await this.db.query('SELECT app.organization_bound_project($1,$2,$3) AS id', [
+        p.credentialId,
+        host ?? null,
+        task.success ? task.data : null,
+      ]);
+      if (binding.rows[0]?.id) project = String(binding.rows[0].id);
+    }
+    if (
+      !project &&
+      !explicit &&
+      input.event === 'prompt' &&
+      input.repository &&
+      input.workspace_confirmed === true &&
+      p.scopes.includes('context:publish') &&
+      p.scopes.includes('work:write')
+    ) {
+      const registration = await this.ensureWorkspace(p, {
+        repository: input.repository,
+        confirmed: true,
+      });
+      project = uuid.parse((registration.project as { id: string }).id);
+    }
     if (explicit && uuid.safeParse(explicit).success) project = explicit;
-    else {
+    else if (!project) {
       // Absolute host paths are transient hints, never scanned/persisted as content.
       // Matching a folder name chooses a project; it grants no permission.
       const workspace = typeof input.workspace === 'string' ? input.workspace : undefined;

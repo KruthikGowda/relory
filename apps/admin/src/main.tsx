@@ -17,6 +17,7 @@ import './style.css';
 import './dashboard.css';
 import './console.css';
 import './components.css';
+import './shell-journeys.css';
 const GraphExplorer = lazy(() => import('./Graph').then((m) => ({ default: m.GraphExplorer })));
 const Views = () => import('./AdminViews');
 const Overview = lazy(() => Views().then((m) => ({ default: m.OverviewView })));
@@ -25,12 +26,24 @@ const Credentials = lazy(() => import('./Credentials'));
 const People = lazy(() => Views().then((m) => ({ default: m.PeopleView })));
 const System = lazy(() => Views().then((m) => ({ default: m.SystemView })));
 const ContextRecords = lazy(() => import('./ContextRecords'));
-const MemorySync = lazy(() => Views().then((m) => ({ default: m.MemorySyncView })));
+const MemorySync = lazy(() => import('./MemorySync'));
 const Insights = lazy(() => import('./Insights'));
 const LiveRuns = lazy(() => import('./LiveRuns'));
 const client = new QueryClient({
   defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, gcTime: 0 } },
 });
+const descriptions: Record<View, string> = {
+  overview: 'Review workspace status and choose where to work next.',
+  projects: 'Open a project to inspect its context, members and activity.',
+  memory: 'Browse the context records available in this workspace.',
+  atlas: 'Explore relationships between projects and context.',
+  sync: 'Review source inventory and memory synchronization.',
+  people: 'Inspect profiles, project memberships and connected clients.',
+  credentials: 'Review access requests and manage teammate credentials.',
+  activity: 'Review recent operations and their outcomes.',
+  runs: 'Inspect observed agent runs and reported usage.',
+  system: 'Inspect collector status and console boundaries.',
+};
 class ConsoleBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
@@ -117,6 +130,28 @@ function App() {
     cache.clear();
     await query.refetch();
   };
+  if (!data && query.error && query.error.message !== 'Sign in required')
+    return (
+      <div className="login">
+        <Brand />
+        <div className="login-card">
+          <h1>Console unavailable</h1>
+          <p role="alert">The workspace snapshot could not be loaded.</p>
+          <button disabled={query.isFetching} onClick={() => void query.refetch()}>
+            <Icon name="refresh" size={16} /> Retry
+          </button>
+        </div>
+      </div>
+    );
+  if (!data && query.isPending)
+    return (
+      <div className="login">
+        <Brand />
+        <div className="login-card" role="status">
+          Opening Relory Console…
+        </div>
+      </div>
+    );
   if (!data || query.error?.message === 'Sign in required')
     return (
       <div className="login">
@@ -182,24 +217,27 @@ function App() {
         </div>
       </aside>
       <main>
-        <nav className="mobile-nav" aria-label="Mobile console sections">
+        <nav className="mobile-nav journey-mobile-nav" aria-label="Mobile console sections">
           <Brand />
-          {destinations.map((item) => (
-            <a
-              key={item.id}
-              href={workspaceHref(item.id, project)}
-              aria-current={section.id === item.id ? 'page' : undefined}
-            >
-              <Icon name={item.icon} size={15} />
-              {item.label}
-            </a>
-          ))}
+          <label className="mobile-section-select">
+            <span className="sr-only">Console section</span>
+            <select value={section.id} onChange={(e) => navigate(e.target.value as View)}>
+              {destinations.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
           <button className="secondary" onClick={() => void logout()} aria-label="Sign out">
             <Icon name="logout" size={14} />
           </button>
         </nav>
         <header className="page-header">
-          <h1>{section.label}</h1>
+          <div>
+            <h1>{section.label}</h1>
+            <p>{descriptions[tab]}</p>
+          </div>
           <button
             className="secondary"
             onClick={() => void query.refetch()}
@@ -237,10 +275,12 @@ function App() {
             <Icon name={age > 30 || query.isError ? 'warning' : 'clock'} size={15} />
             <span role="status">
               {query.isError
-                ? query.error.message
-                : age > 30
-                  ? 'Snapshot stale'
-                  : `Snapshot · ${age}s ago`}
+                ? 'Refresh failed. Showing the last snapshot.'
+                : !autoRefresh
+                  ? `Updates paused · ${age}s old`
+                  : age > 30
+                    ? 'Snapshot stale · refresh to retry'
+                    : `Snapshot · ${age}s ago`}
             </span>
             <button
               className="refresh-cadence cadence-button"
@@ -312,7 +352,7 @@ function App() {
           ) : tab === 'sync' ? (
             <MemorySync key={project} data={data} project={project} />
           ) : tab === 'projects' ? (
-            <Projects data={data} project={project} />
+            <Projects data={data} project={project} onChanged={() => void query.refetch()} />
           ) : tab === 'people' ? (
             <People data={data} project={project} />
           ) : tab === 'runs' ? (
@@ -328,6 +368,7 @@ function App() {
         {(tab === 'overview' || tab === 'activity') && (
           <ActivityTable
             data={data}
+            project={tab === 'overview' ? '' : project}
             events={events}
             limit={tab === 'overview' ? 6 : 200}
             onExpand={tab === 'overview' ? () => navigate('activity', '') : undefined}

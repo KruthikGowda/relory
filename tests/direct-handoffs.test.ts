@@ -224,8 +224,7 @@ test('cross-project send, next-prompt notice and reply work over real MCP with i
     systemMessage: expect.stringContaining('Frontend Pilot'),
   });
   expect(await notice(recipientToken, f.project, 'codex')).toMatchObject({
-    error: true,
-    code: 'FORBIDDEN',
+    error: false,
   });
   for (const token of [outsiderToken, foreignToken]) {
     const result = await notice(token, undefined, 'codex');
@@ -299,24 +298,25 @@ test('cross-project send, next-prompt notice and reply work over real MCP with i
   // Knowing IDs grants neither inbox access nor project membership.
   expect((await rpc(newToken(), 'tools/list')).status).toBe(401);
   const legacyToken = (await f.session()).token;
-  for (const token of [outsiderToken, foreignToken, legacyToken]) {
-    const response = await rpc(token, 'tools/list');
-    if (token === legacyToken) {
-      expect(response.status).toBe(401);
-      continue;
-    }
-    expect(JSON.stringify(await response.json())).not.toContain('manage_handoff');
-    expect(await read(token)).toMatchObject({ error: true });
-    expect(await act(token, { action: 'seen', handoff_id: id, expected_version: 3 })).toMatchObject(
-      { error: true },
-    );
-  }
+  const outsiderDiscovery = await rpc(outsiderToken, 'tools/list');
+  expect(JSON.stringify(await outsiderDiscovery.json())).toContain('manage_handoff');
+  expect(await read(outsiderToken)).toMatchObject({ error: false, handoffs: [] });
+  expect(
+    await act(outsiderToken, { action: 'seen', handoff_id: id, expected_version: 3 }),
+  ).toMatchObject({
+    error: true,
+    code: 'NOT_FOUND',
+  });
+  const foreignDiscovery = await rpc(foreignToken, 'tools/list');
+  expect(JSON.stringify(await foreignDiscovery.json())).not.toContain('manage_handoff');
+  expect(await read(foreignToken)).toMatchObject({ error: true });
+  expect((await rpc(legacyToken, 'tools/list')).status).toBe(401);
   expect(
     await call(recipientToken, 'context', {
       operation: 'get_context',
       input: { project: f.project, query: 'staging' },
     }),
-  ).toMatchObject({ error: true, code: 'FORBIDDEN' });
+  ).toMatchObject({ error: false });
   expect(
     await call(senderToken, 'context', {
       operation: 'get_context',
@@ -442,7 +442,7 @@ test('standing routes exchange bounded updates both ways and reject new audience
     operation: 'get_context',
     input: { project: f.project, query: 'gateway' },
   });
-  expect(sourceScope).toMatchObject({ error: true, code: 'FORBIDDEN' });
+  expect(sourceScope).toMatchObject({ error: false });
 
   const nudged = await nativeHandoffPrompt(endpoint + '/mcp', freshRecipient, 'claude');
   expect(nudged.systemMessage).toContain('Frontend Pilot sent you a handoff update');
@@ -553,7 +553,7 @@ test('free-text draft reaches only the named recipient after exact operator appr
       { operation: 'draft_note', input: draftInput },
       combined,
     ),
-  ).toMatchObject({ error: true, code: 'INVALID_INPUT' });
+  ).toMatchObject({ error: true, code: 'NOT_FOUND' });
   expect(
     await call(
       senderToken,
@@ -770,3 +770,67 @@ test('free-text draft reaches only the named recipient after exact operator appr
   expect((await notice(senderToken, undefined, 'codex')).systemMessage).not.toContain(reply.note);
   expect(logs.join('')).not.toContain(reply.note);
 }, 90000);
+
+test('an explicit route supersedes a default and disabling it cannot restore the default', async () => {
+  const person = randomUUID(),
+    token = newToken(),
+    namedRoute = randomUUID();
+  await f.owner.query('INSERT INTO app.subjects(id,organization_id) VALUES($1,$2)', [
+    person,
+    f.org,
+  ]);
+  await f.owner.query(
+    "INSERT INTO app.organization_memberships(organization_id,subject_id,role) VALUES($1,$2,'contributor')",
+    [f.org, person],
+  );
+  await f.owner.query(
+    "INSERT INTO app.operator_subject_profiles(organization_id,subject_id,display_name,username) VALUES($1,$2,'Fixture New Teammate','fixture-new')",
+    [f.org, person],
+  );
+  await credentials(person, f.org, token, ['context:read', 'work:write']);
+  const update = { environment: 'staging', topic: 'configuration', state: 'ready' };
+  const send = () =>
+    call(senderToken, 'send_to_teammate', {
+      recipient: 'fixture-new',
+      delivery: 'status',
+      request_id: randomUUID(),
+      update,
+    });
+  expect(await send()).toMatchObject({ error: false, stage: 'requested' });
+  const defaultId = (
+    await f.owner.query(
+      'SELECT id FROM app.direct_handoff_routes WHERE organization_id=$1 AND sender_id=$2 AND recipient_id=$3 AND default_coordination',
+      [f.org, f.subject, person],
+    )
+  ).rows[0]?.id;
+  expect(defaultId).toBeDefined();
+  await f.owner.query("INSERT INTO app.memberships VALUES($1,$2,$3,'contributor')", [
+    f.org,
+    f.consumer,
+    person,
+  ]);
+  await f.owner.query(
+    `INSERT INTO app.direct_handoff_routes
+    (id,organization_id,sender_id,recipient_id,source_project_id,destination_project_id,
+     template_name,approved_request,update_environments)
+    VALUES($1,$2,$3,$4,$5,$6,'Explicit coordination','Explicit request',ARRAY['staging'])`,
+    [namedRoute, f.org, f.subject, person, f.project, f.consumer],
+  );
+  const oldSend = {
+    action: 'send_update',
+    template_id: defaultId,
+    request_id: randomUUID(),
+    coordination_update: update,
+  };
+  expect(await act(senderToken, oldSend)).toMatchObject({ error: true, code: 'NOT_FOUND' });
+  expect(await send()).toMatchObject({ error: false, stage: 'requested' });
+  await f.owner.query('UPDATE app.direct_handoff_routes SET disabled=true WHERE id=$1', [
+    namedRoute,
+  ]);
+  expect(await send()).toMatchObject({ error: true, code: 'NOT_FOUND' });
+  expect(await act(senderToken, { ...oldSend, request_id: randomUUID() })).toMatchObject({
+    error: true,
+    code: 'NOT_FOUND',
+  });
+  expect((await read(token)).handoffs).toEqual([]);
+});

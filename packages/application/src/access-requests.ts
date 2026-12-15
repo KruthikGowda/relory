@@ -86,6 +86,8 @@ export class AccessRequests {
       ])
       .catch((error: { code?: string }) => {
         if (error.code === 'PT081') throw new AppError('TEAM_UNAVAILABLE', 409);
+        if (error.code === '23505') throw new AppError('IDENTITY_ALREADY_EXISTS', 409);
+        if (error.code === '42501') throw new AppError('FORBIDDEN', 403);
         throw error;
       });
     if (!result.rows[0]?.changed) throw new AppError('NOT_FOUND', 404);
