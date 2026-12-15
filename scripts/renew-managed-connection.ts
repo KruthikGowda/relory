@@ -2,8 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { deriveCredentialSuccessor } from '../packages/domain/src/credential-renewal.js';
 import { loadNativeConnection, storeNativeConnection } from './native-connection.js';
 
-const service = 'com.relory.managed.v1';
-const pendingService = service + '.renewal';
+const managedService = 'com.relory.managed.v1';
+export const publisherService = 'com.relory.project-memory.v1';
 
 async function rpc(endpoint: string, token: string, method: string, params: object) {
   const response = await fetch(endpoint, {
@@ -26,6 +26,23 @@ async function rpc(endpoint: string, token: string, method: string, params: obje
 }
 
 export async function renewManagedConnection(origin: string) {
+  return renewConnection(origin, managedService);
+}
+
+// The publisher must never inherit the interactive agents' wider permissions.
+// The read-only vault consumer can use the same dedicated item without rotating it.
+export async function publisherConnection(endpoint: URL, renew: boolean) {
+  if (endpoint.protocol !== 'https:' || endpoint.href !== new URL('/mcp', endpoint.origin).href)
+    throw Error('Invalid publisher endpoint');
+  if (renew) await renewConnection(endpoint.origin, publisherService);
+  return loadNativeConnection([endpoint.href], undefined, publisherService);
+}
+
+async function renewConnection(
+  origin: string,
+  service: typeof managedService | typeof publisherService,
+) {
+  const pendingService = service + '.renewal';
   const endpoint = new URL('/mcp', origin).href;
   const approved = [endpoint];
   const current = await loadNativeConnection(approved, undefined, service).catch(() => undefined);

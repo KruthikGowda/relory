@@ -1,3 +1,4 @@
+import { publisherConnection } from './renew-managed-connection.js';
 import { loadNativeConnection } from './native-connection.js';
 import { refreshVaultLinks, withoutVaultLinks } from './obsidian-graph.js';
 import { randomUUID } from 'node:crypto';
@@ -426,13 +427,19 @@ async function fileConnection(workspace: string, endpoint: URL) {
     .object({ credential_file: z.string() })
     .parse(await readJson(join(workspace, '.local/memory-sync/config.json'), 512_000));
   const auth = z
-    .object({
-      mcp_url: z.url(),
-      token: z.string().regex(/^ctx_[A-Za-z0-9_-]{43}$/),
-      expires_at: z.iso.datetime({ offset: true }),
-    })
+    .union([
+      z.strictObject({ storage: z.literal('publisher-keychain'), mcp_url: z.url() }),
+      z.object({
+        storage: z.never().optional(),
+        mcp_url: z.url(),
+        token: z.string().regex(/^ctx_[A-Za-z0-9_-]{43}$/),
+        expires_at: z.iso.datetime({ offset: true }),
+      }),
+    ])
     .parse(await readJson(resolve(workspace, config.credential_file), 8192));
   if (endpoint.href !== new URL(auth.mcp_url).href) throw Error('Unexpected Relory connection');
+  if (auth.storage === 'publisher-keychain')
+    return { ...(await publisherConnection(endpoint, false)), expires_at: undefined };
   return auth;
 }
 

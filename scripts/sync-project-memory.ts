@@ -1,3 +1,4 @@
+import { publisherConnection } from './renew-managed-connection.js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -13,6 +14,7 @@ import {
 import {
   checkMemoryReviews,
   discoverMemorySources,
+  matchesRetainedObservation,
   memoryApproval,
   memoryDiscoverySchema,
   memoryReviewSchema,
@@ -38,7 +40,14 @@ const configSchema = z.strictObject({
 });
 const resultSchema = z.object({ status: z.literal('ok') });
 const publishedRecord = z.object({ id: uuid, version: z.number().int().positive() });
-const loadedRecord = publishedRecord.extend({ content: z.string() });
+const loadedRecord = publishedRecord.extend({
+  provider_project_id: uuid,
+  kind: z.literal('observation'),
+  provenance: z.literal('agent_proposal'),
+  title: z.string(),
+  content: z.string(),
+  expires_at: z.iso.datetime({ offset: true }),
+});
 const release = async (target: string, data: unknown) => {
   const tmp = target + '.' + randomUUID() + '.tmp';
   try {
@@ -97,14 +106,25 @@ async function run() {
   let projects = new Set<string>();
   try {
     const credential = z
-      .object({ token: z.string().regex(/^ctx_[A-Za-z0-9_-]{43}$/), mcp_url: z.url() })
+      .union([
+        z.strictObject({ storage: z.literal('publisher-keychain'), mcp_url: z.url() }),
+        z.object({
+          storage: z.never().optional(),
+          token: z.string().regex(/^ctx_[A-Za-z0-9_-]{43}$/),
+          mcp_url: z.url(),
+        }),
+      ])
       .parse(await readJson(resolve(config.credential_file)));
     if (endpoint.href !== new URL(credential.mcp_url).href) throw Error();
+    const auth =
+      credential.storage === 'publisher-keychain'
+        ? await publisherConnection(endpoint, true)
+        : credential;
     await client.connect(
       new StreamableHTTPClientTransport(endpoint, {
         requestInit: {
           redirect: 'error',
-          headers: { Authorization: 'Bearer ' + credential.token },
+          headers: { Authorization: 'Bearer ' + auth.token },
         },
       }),
       { timeout: 6000 },
@@ -130,7 +150,9 @@ async function run() {
       rows.push(row);
       const target = join(receipts, entry.id + '.json');
       const readRecord = async (id: string) =>
-        loadedRecord.parse(await call('read_context', { project: entry.project_id, id }));
+        loadedRecord
+          .refine((record) => record.provider_project_id === entry.project_id && record.id === id)
+          .parse(await call('read_context', { project: entry.project_id, id }));
       try {
         const previous = await readJson(target)
           .then((data) => memorySyncReceiptSchema.parse(data))
@@ -163,6 +185,13 @@ async function run() {
         if (!projects.has(entry.project_id)) continue;
         if (previous) {
           const current = await readRecord(previous.record_id);
+          if (matchesRetainedObservation(previous, current, prepared.proposal)) {
+            if (previous.approval_sha256 !== prepared.approval) {
+              await release(target, { ...previous, approval_sha256: prepared.approval });
+            }
+            row.status = 'unchanged';
+            continue;
+          }
           if (
             current.id !== previous.record_id ||
             (current.version !== previous.version &&

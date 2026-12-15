@@ -6,6 +6,7 @@ import { expect, test } from 'vitest';
 import {
   checkMemoryReviews,
   discoverMemorySources,
+  matchesRetainedObservation,
   memoryApproval,
   memorySyncReportSchema,
   prepareMemorySync,
@@ -159,4 +160,43 @@ test('a locally reviewed source reappears when its content or project changes', 
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test('an old receipt skips refresh only for the exact retained observation after approval', async () => {
+  const source = 'Reviewed test note';
+  const approval = memoryApproval(entry, source);
+  const approved = { ...entry, approval_sha256: approval };
+  const previous = {
+    project_id: entry.project_id,
+    record_id: randomUUID(),
+    version: 3,
+    approval_sha256: approval,
+    synced_at: new Date(Date.now() - 22 * 86400000).toISOString(),
+  };
+  const prepared = await prepareMemorySync(approved, source, previous);
+  expect(prepared.status).toBe('ready');
+  if (prepared.status !== 'ready') throw Error();
+  const { proposal } = prepared;
+  const current = {
+    id: previous.record_id,
+    provider_project_id: previous.project_id,
+    version: previous.version,
+    title: proposal.title,
+    content: proposal.content,
+    expires_at: '9999-12-31T00:00:00.000Z',
+  };
+  expect(matchesRetainedObservation(previous, current, proposal)).toBe(true);
+  for (const update of [
+    { id: randomUUID() },
+    { provider_project_id: randomUUID() },
+    { version: 4 },
+    { title: 'Other title' },
+    { content: 'Other content' },
+    { expires_at: new Date(Date.now() + 8 * 86400000).toISOString() },
+  ]) {
+    expect(matchesRetainedObservation(previous, { ...current, ...update }, proposal)).toBe(false);
+  }
+  expect(await prepareMemorySync(approved, source + ' edited', previous)).toEqual({
+    status: 'needs_review',
+  });
 });

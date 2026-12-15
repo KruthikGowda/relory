@@ -170,6 +170,30 @@ export async function checkMemoryReviews(
   return { pending, reviewed: candidates.length - pending.length };
 }
 
+// The 21-day refresh only exists to renew short-lived observations. A retained
+// observation needs no refresh, even if a reviewed source changed around it.
+export function matchesRetainedObservation(
+  previous: MemorySyncReceipt,
+  current: {
+    id: string;
+    provider_project_id: string;
+    version: number;
+    title: string;
+    content: string;
+    expires_at: string;
+  },
+  proposal: { title: string; content: string },
+) {
+  return (
+    current.id === previous.record_id &&
+    current.provider_project_id === previous.project_id &&
+    current.version === previous.version &&
+    current.title === proposal.title &&
+    current.content === proposal.content &&
+    Date.parse(current.expires_at) === Date.parse('9999-12-31T00:00:00Z')
+  );
+}
+
 export async function prepareMemorySync(
   entry: MemorySyncEntry,
   source: string,

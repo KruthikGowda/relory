@@ -25,3 +25,13 @@ An authoritative withdrawal removes the imported record and its suggested links 
 Use `get_context` with the current project, a focused query and relevant file paths. For deeper exploration, request up to ten results and a 12,000-byte budget. When the selected results have connections and there is room, `related_context.knowledge_graph.edges` gives source and target record IDs with versions, the number of hops, any intermediate records in `via`, and reasons for the match. Use `read_context` to verify a suggested connection against its current record before acting on it.
 
 These links are computed from the screened records included in the response. The graph cannot fetch records independently or extend the caller’s permissions. Direct links can come from shared technical identifiers, paths or ticket references. Two- and three-hop suggestions follow these links through other returned records. They do not require a ticket or a developer to be online. A tight byte budget can omit the graph. Use a focused follow-up query if a result is missing.
+
+## Reviewed project memory sync
+
+The daily publisher checks source and summary approval before considering a refresh. For a retained observation, a matching project, record ID, version, title and body skip the 21-day renewal write. A reapproved source with identical published text updates only the local approval receipt. A changed source without approval still needs review. Time-limited observations continue to use the original refresh schedule.
+
+### Dedicated publisher on macOS
+
+An operator can opt the publisher into managed renewal independently of interactive agents. Use only the publisher's existing, project-scoped connection with read and publish permissions. Confirm its identity and endpoint, store and verify it with `storeNativeConnection` under `com.relory.project-memory.v1`, then atomically replace the owner-only credential file with a reference containing only `{"storage":"publisher-keychain","mcp_url":"https://pilot.example.test/mcp"}` using the approved origin. The administrator must authorize renewal separately as described in [Setup](SETUP.md#managed-renewal-and-recovery).
+
+Every scheduled publish checks for rotation during the final seven days of validity. A staged Keychain item lets the next run recover after an interrupted rotation. The vault reader never initiates rotation. An unavailable publisher item stops the sync. Interactive agent credentials stay separate. The 90-day authorization deadline still applies.
