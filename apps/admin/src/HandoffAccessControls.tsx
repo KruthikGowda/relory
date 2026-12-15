@@ -110,7 +110,10 @@ export default function HandoffAccessControls({
   return (
     <section className="handoff-access" aria-labelledby="handoff-access-title">
       <div className="handoff-access-heading">
-        <h2 id="handoff-access-title">Temporary handoff access</h2>
+        <div className="handoff-access-intro">
+          <span className="project-control-eyebrow">Project permissions</span>
+          <h2 id="handoff-access-title">Temporary handoff access</h2>
+        </div>
         <button
           className="secondary"
           disabled={loading || busy}
@@ -120,7 +123,7 @@ export default function HandoffAccessControls({
             void load();
           }}
         >
-          <Icon name="refresh" size={15} /> Refresh access
+          <Icon name="refresh" size={15} /> Refresh
         </button>
       </div>
       <p>Adjust or block temporary project access. Handoff delivery continues independently.</p>
@@ -135,7 +138,10 @@ export default function HandoffAccessControls({
           <summary>View temporary access grants ({visible.length})</summary>
           {visible.map((grant) => (
             <article className="handoff-access-row" key={grant.id}>
-              <h3>{person(grant.subject_id)}</h3>
+              <div className="handoff-access-row-heading">
+                <h3>{person(grant.subject_id)}</h3>
+                <span className={`handoff-access-state ${grant.status}`}>{grant.status}</span>
+              </div>
               <dl>
                 <div>
                   <dt>Project</dt>
@@ -147,9 +153,7 @@ export default function HandoffAccessControls({
                 </div>
                 <div>
                   <dt>Access</dt>
-                  <dd>
-                    {accessLabels[grant.access]} · {grant.status}
-                  </dd>
+                  <dd>{accessLabels[grant.access]}</dd>
                 </div>
                 <div>
                   <dt>Created</dt>
@@ -210,6 +214,13 @@ export default function HandoffAccessControls({
                         ))}
                       </select>
                     </label>
+                    <p className="handoff-role-hint">
+                      {change.access === 'reader' && 'Read available project context.'}
+                      {change.access === 'contributor' && 'Read and contribute project context.'}
+                      {change.access === 'maintainer' &&
+                        'Read, contribute and review project context.'}
+                      {change.access === 'blocked' && 'Block this temporary access grant.'}
+                    </p>
                     {change.access !== 'blocked' && (
                       <label>
                         Days from change

@@ -221,7 +221,7 @@ export async function buildApp(options: AppOptions) {
   app.get('/health/live', async () => ({ status: 'ok' }));
   app.get('/health/ready', async (_request, reply) => {
     try {
-      const result = await options.db.query('SELECT app.health_ready_089() AS ready');
+      const result = await options.db.query('SELECT app.health_ready_090() AS ready');
       if (result.rows[0]?.ready !== true) throw new Error('Service not ready');
       return { status: 'ok' };
     } catch {

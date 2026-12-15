@@ -3,6 +3,7 @@ import { BarChart, Bar, XAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import type { Snapshot } from './types';
 import { eventSummary } from './graph-model';
 import { Icon } from './Icons';
+import './secondary-views.css';
 
 export default function Insights({ data, project }: { data: Snapshot; project: string }) {
   const events = useMemo(
@@ -17,10 +18,11 @@ export default function Insights({ data, project }: { data: Snapshot; project: s
     const end = Math.max(...timestamps);
     const step = Math.max(1000, Math.ceil((end - start + 1) / 12));
     const bins = Array.from({ length: 12 }, (_, i) => ({
-      time: new Date(start + i * step).toLocaleTimeString([], {
+      time: new Date(start + i * step).toLocaleString([], {
+        ...(end - start >= 86400000 ? ({ month: 'short', day: 'numeric' } as const) : {}),
         hour: '2-digit',
         minute: '2-digit',
-        second: '2-digit',
+        ...(end - start < 60000 ? ({ second: '2-digit' } as const) : {}),
       }),
       accepted: 0,
       other: 0,
@@ -37,7 +39,7 @@ export default function Insights({ data, project }: { data: Snapshot; project: s
     return [...counts].sort((a, b) => b[1] - a[1]).slice(0, 4);
   }, [events]);
   return (
-    <div className="insights-grid">
+    <div className="insights-grid secondary-insights" aria-label="Loaded event sample insights">
       <article className="insight-card throughput-card">
         <div className="insight-heading">
           <h3>
@@ -112,6 +114,7 @@ export default function Insights({ data, project }: { data: Snapshot; project: s
             Server response time
           </h3>
         </div>
+        <p className="insight-sample-note">Percentiles across {events.length} loaded events.</p>
         <div className="latency-values">
           <div>
             <span>p50</span>
@@ -136,6 +139,7 @@ export default function Insights({ data, project }: { data: Snapshot; project: s
             Operation mix
           </h3>
         </div>
+        <p className="insight-sample-note">Most frequent operations in the loaded sample.</p>
         <div className="operation-mix">
           {operations.length ? (
             operations.map(([name, count]) => (

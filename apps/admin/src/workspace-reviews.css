@@ -92,3 +92,63 @@
     align-items: flex-start;
   }
 }
+
+.shell .workspace-reviews > .workspace-review-title {
+  gap: 12px;
+}
+
+.shell .workspace-review-heading {
+  min-width: 0;
+}
+
+.shell .workspace-review-count {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 4px 0;
+  padding: 5px 10px;
+  border-radius: var(--radius-control);
+  background: var(--subtle-surface);
+  color: var(--console-muted);
+  font-size: 12px;
+}
+
+.shell .workspace-review-count strong {
+  color: var(--console-ink);
+  font-size: 15px;
+}
+
+.shell .workspace-review-row {
+  background: var(--panel-surface);
+}
+
+.shell .workspace-review-row dt {
+  margin-bottom: 3px;
+  font-weight: 600;
+}
+
+.shell .workspace-review-repo {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 12px;
+}
+
+.shell .workspace-review-state.approved {
+  background: var(--subtle-surface);
+  color: var(--console-ink);
+}
+
+@media (max-width: 650px) {
+  .shell .workspace-review-row {
+    padding: 12px;
+  }
+
+  .shell .workspace-review-row dl {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .shell .workspace-review-actions {
+    width: 100%;
+  }
+}

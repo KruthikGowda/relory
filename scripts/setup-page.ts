@@ -54,6 +54,10 @@ ${
 <p>The command downloads the installer over HTTPS and checks its SHA-256 before running it. <a href="/relory-setup.mjs">Inspect the installer</a></p>
 <label for="command">Setup command</label>
 <textarea id="command" rows="7" spellcheck="false" readonly>${text}</textarea>
+<h2>Managed renewal</h2>
+<p>On eligible Macs, managed setup checks daily for credentials within 7 days of expiry. Renewal requires operator approval and can extend access for up to 90 days. If a request has expired, use your existing username and a new pairing code.</p>
+<h2>Standalone Claude plugin</h2>
+<p>A standalone Claude plugin with only marketplace updates enabled uses its own credential. If you see only a marketplace update, ask the operator for help switching to managed setup.</p>
 </main>
 </body>
 </html>`;

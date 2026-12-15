@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { projectName } from './labels';
 import { projectSharingRoutes } from './project-sharing';
 import type { Snapshot } from './types';
+import './project-controls.css';
 
 export function ProjectSharing({ data, project }: { data: Snapshot; project: string }) {
   const [selected, setSelected] = useState('');
@@ -13,11 +14,11 @@ export function ProjectSharing({ data, project }: { data: Snapshot; project: str
   if (!data.projects.some((p) => p.id === origin)) return null;
 
   return (
-    <details className="project-sharing">
+    <details className="project-sharing project-sharing-preview">
       <summary>Preview project sharing routes</summary>
-      <p>
-        Explore the project dependencies in the operator snapshot. Relory checks the reader and
-        record on every request.
+      <p className="project-control-description">
+        Preview dependencies in the loaded snapshot. Relory checks the reader and record on every
+        request.
       </p>
       <div className="project-sharing-controls">
         <label>
@@ -44,7 +45,9 @@ export function ProjectSharing({ data, project }: { data: Snapshot; project: str
         </label>
       </div>
       {data.truncated && (
-        <p>The snapshot is capped. Some projects or relationships may be missing.</p>
+        <p className="project-control-notice">
+          The snapshot is capped. Some projects or relationships may be missing.
+        </p>
       )}
       <div aria-live="polite">
         {routes.length ? (
@@ -70,7 +73,9 @@ export function ProjectSharing({ data, project }: { data: Snapshot; project: str
             ))}
           </ul>
         ) : (
-          <p>No provider routes found at this depth in the loaded snapshot.</p>
+          <p className="project-control-notice">
+            No provider routes found at this depth in the loaded snapshot.
+          </p>
         )}
       </div>
     </details>

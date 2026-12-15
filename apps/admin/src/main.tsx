@@ -1,4 +1,13 @@
-import { Component, StrictMode, Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
+import {
+  Component,
+  StrictMode,
+  Suspense,
+  lazy,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ActivityTable } from './ActivityTable';
@@ -32,6 +41,10 @@ const LiveRuns = lazy(() => import('./LiveRuns'));
 const client = new QueryClient({
   defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, gcTime: 0 } },
 });
+const navigationGroups = [
+  { label: 'Workspace', items: destinations.slice(0, 3) },
+  { label: 'Operations', items: destinations.slice(3) },
+];
 const descriptions: Record<View, string> = {
   overview: 'Review workspace status and choose where to work next.',
   projects: 'Open a project to inspect its context, members and activity.',
@@ -68,12 +81,23 @@ class ConsoleBoundary extends Component<{ children: ReactNode }, { failed: boole
 }
 function App() {
   const cache = useQueryClient();
+  const mainContent = useRef<HTMLElement>(null);
   const [token, setToken] = useState('');
   const [loginError, setLoginError] = useState('');
   const [busy, setBusy] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [now, setNow] = useState(Date.now);
   const [{ view: tab, project }, setRoute] = useState(() => readWorkspaceRoute(location.hash));
+  const pageHeading = useRef<HTMLHeadingElement>(null);
+  const previousTab = useRef(tab);
+  useEffect(() => {
+    document.title = `${viewLabels[tab]} · Relory Console`;
+    if (previousTab.current !== tab) {
+      previousTab.current = tab;
+      pageHeading.current?.focus();
+    }
+  }, [tab]);
+
   useEffect(() => {
     const update = () => setRoute(readWorkspaceRoute(location.hash));
     addEventListener('hashchange', update);
@@ -194,29 +218,51 @@ function App() {
 
   return (
     <div className={`shell section-${tab}`}>
+      <a
+        className="skip-to-content"
+        href="#main-content"
+        onClick={(event) => {
+          event.preventDefault();
+          mainContent.current?.focus();
+        }}
+      >
+        Skip to content
+      </a>
       <aside className="sidebar">
-        <Brand />
+        <div className="sidebar-brand">
+          <Brand />
+          <span>Operator console</span>
+        </div>
         <nav aria-label="Console sections">
-          {destinations.map((item) => (
-            <a
-              href={workspaceHref(item.id, project)}
-              className={`nav ${section.id === item.id ? 'active' : ''}`}
-              aria-current={section.id === item.id ? 'page' : undefined}
-              key={item.id}
-            >
-              <Icon name={item.icon} />
-              {item.label}
-            </a>
+          {navigationGroups.map((group) => (
+            <div className="sidebar-group" key={group.label}>
+              <p className="sidebar-group-label">{group.label}</p>
+              {group.items.map((item) => (
+                <a
+                  href={workspaceHref(item.id, project)}
+                  className={`nav ${section.id === item.id ? 'active' : ''}`}
+                  aria-current={section.id === item.id ? 'page' : undefined}
+                  key={item.id}
+                >
+                  <Icon name={item.icon} />
+                  {item.label}
+                </a>
+              ))}
+            </div>
           ))}
         </nav>
         <div className="sidebar-bottom">
+          <div className="sidebar-workspace">
+            <span>Workspace</span>
+            <strong>{data.organization_name || 'Current workspace'}</strong>
+          </div>
           <button className="quiet" onClick={() => void logout()}>
             <Icon name="logout" size={15} />
             Sign out
           </button>
         </div>
       </aside>
-      <main>
+      <main id="main-content" ref={mainContent} tabIndex={-1}>
         <nav className="mobile-nav journey-mobile-nav" aria-label="Mobile console sections">
           <Brand />
           <label className="mobile-section-select">
@@ -235,7 +281,9 @@ function App() {
         </nav>
         <header className="page-header">
           <div>
-            <h1>{section.label}</h1>
+            <h1 ref={pageHeading} tabIndex={-1}>
+              {section.label}
+            </h1>
             <p>{descriptions[tab]}</p>
           </div>
           <button
@@ -250,7 +298,9 @@ function App() {
         <div className="scope-toolbar">
           {withProject && (
             <label className="filter control-select">
-              <Icon name="filter" size={16} />
+              <span className="scope-label">
+                <Icon name="filter" size={16} /> Project scope
+              </span>
               <select
                 aria-label="Project scope"
                 value={project}
@@ -273,7 +323,7 @@ function App() {
           )}
           <div className={`freshness ${age > 30 || query.isError ? 'stale' : ''}`}>
             <Icon name={age > 30 || query.isError ? 'warning' : 'clock'} size={15} />
-            <span role="status">
+            <span>
               {query.isError
                 ? 'Refresh failed. Showing the last snapshot.'
                 : !autoRefresh
@@ -285,12 +335,18 @@ function App() {
             <button
               className="refresh-cadence cadence-button"
               onClick={() => setAutoRefresh(!autoRefresh)}
-              aria-pressed={!autoRefresh}
             >
               <Icon name={autoRefresh ? 'pause' : 'play'} size={15} />
               {autoRefresh ? 'Pause updates' : 'Resume updates'}
             </button>
           </div>
+          <span className="sr-only" role="status">
+            {query.isError
+              ? 'Snapshot refresh failed.'
+              : age > 30 && autoRefresh
+                ? 'Snapshot is stale.'
+                : ''}
+          </span>
         </div>
         {section.views.length > 1 && (
           <nav className="view-nav" aria-label={section.label + ' views'}>

@@ -9,6 +9,7 @@ import { ProjectSharing } from './ProjectSharing';
 import { ExplorationControls } from './ExplorationControls';
 import WorkspaceReviews from './WorkspaceReviews';
 import HandoffAccessControls from './HandoffAccessControls';
+import './secondary-views.css';
 
 export function ProjectsView({
   data,
@@ -124,7 +125,14 @@ export function ProjectsView({
         })}
       </div>
       {!projects.length && (
-        <div className="empty">No matching projects in the loaded snapshot.</div>
+        <div className="empty secondary-empty">
+          <p>{search ? 'No projects match this search.' : 'No projects in the loaded snapshot.'}</p>
+          {search && (
+            <button type="button" onClick={() => setSearch('')}>
+              Clear search
+            </button>
+          )}
+        </div>
       )}
       <section className="journey-project-controls" aria-label="Project sharing and exploration">
         <h2>Sharing and exploration</h2>
@@ -138,23 +146,34 @@ export function ProjectsView({
 export function PeopleView({ data, project }: { data: Snapshot; project: string }) {
   const [search, setSearch] = useState('');
   const [validOnly, setValidOnly] = useState(true);
-  const [pending, setPending] = useState(0);
+  const [pending, setPending] = useState<number | null>(null);
+  const [requestError, setRequestError] = useState(false);
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
+    let active = true;
     const refresh = async () => {
       try {
         const response = await fetch('/admin/access-requests', { cache: 'no-store' });
-        if (response.ok) {
-          const { requests } = (await response.json()) as { requests: { state: string }[] };
+        if (!response.ok) throw new Error('Access requests unavailable');
+        const { requests } = (await response.json()) as { requests: { state: string }[] };
+        if (active) {
           setPending(requests.filter((request) => request.state === 'pending').length);
+          setRequestError(false);
         }
       } catch {
-        // The directory stays usable while the control service is offline.
+        if (active) {
+          setPending(null);
+          setRequestError(true);
+        }
       }
     };
     void refresh();
     const timer = window.setInterval(() => void refresh(), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [retry]);
   const term = search.trim().toLowerCase();
   const memberships = data.memberships?.filter((m) => !project || m.project_id === project) ?? [];
   const credentials = data.credentials ?? [];
@@ -198,13 +217,25 @@ export function PeopleView({ data, project }: { data: Snapshot; project: string 
           .includes(term)),
   );
   return (
-    <section className="journey-people">
+    <section className="journey-people secondary-views">
       <div className="journey-onboarding">
         <div>
           <h2>Teammate onboarding</h2>
           <p>
             Review access requests before issuing credentials. Verify the existing profile first.
           </p>
+          {requestError && (
+            <p role="status">
+              Request count unavailable.{' '}
+              <button
+                type="button"
+                className="secondary-text-button"
+                onClick={() => setRetry((n) => n + 1)}
+              >
+                Retry
+              </button>
+            </p>
+          )}
         </div>
         <a className="link-button" href={workspaceHref('credentials', project)}>
           {pending
@@ -217,7 +248,7 @@ export function PeopleView({ data, project }: { data: Snapshot; project: string 
         <div>
           <h2>People &amp; agents</h2>
           <span>
-            {users.length} {users.length === 1 ? 'person' : 'people'} · {namedCount} active{' '}
+            {users.length} {users.length === 1 ? 'person' : 'people'} in view · {namedCount} active{' '}
             {namedCount === 1 ? 'token' : 'tokens'}
           </span>
         </div>
@@ -231,7 +262,6 @@ export function PeopleView({ data, project }: { data: Snapshot; project: string 
           />
         </label>
       </div>
-      <HandoffDrafts />
       <div className="people-cards">
         {users.map((u) => {
           const name = userName(data, u.id);
@@ -321,7 +351,22 @@ export function PeopleView({ data, project }: { data: Snapshot; project: string 
           );
         })}
       </div>
-      {!users.length && <p className="empty">No people match this search and project filter.</p>}
+      {!users.length && (
+        <div className="empty secondary-empty">
+          <p>
+            {search
+              ? 'No people match this search in the current scope.'
+              : 'No people in this scope.'}
+          </p>
+          {search && (
+            <button type="button" onClick={() => setSearch('')}>
+              Clear search
+            </button>
+          )}
+          {!search && project && <a href={workspaceHref('people')}>View all people</a>}
+        </div>
+      )}
+      <HandoffDrafts />
       <details className="table-panel">
         <summary>Legacy project credentials and activity ({legacy.length})</summary>
         <div className="table-title">
@@ -408,14 +453,18 @@ export function SystemView({ data }: { data: Snapshot }) {
       rows: [
         ['Workspace', data.organization_name ?? 'Unnamed organization'],
         ['Generated', timeLabel(data.generated_at)],
-        ['Collection interval', '10 seconds'],
-        ['Dashboard refresh', '15 seconds'],
-        ['Data window', `${data.window_hours}-hour totals · latest 200 events`],
+        ['Dashboard refresh', 'Every 15 seconds when auto-refresh is on'],
+        ['Data window', `${data.window_hours}-hour totals · up to 200 events and 400 records`],
         [
           'Truncation',
-          data.truncated
-            ? 'Snapshot is bounded; some data is omitted'
-            : 'No collector truncation reported',
+          data.coverage
+            ? [
+                data.coverage.records_truncated ? 'Records limited' : 'Records within limit',
+                data.coverage.events_truncated ? 'Events limited' : 'Events within limit',
+              ].join(' · ')
+            : data.truncated
+              ? 'Snapshot is bounded; some data is omitted'
+              : 'Detailed coverage unavailable',
         ],
       ],
     },
@@ -445,24 +494,30 @@ export function SystemView({ data }: { data: Snapshot }) {
     },
   ];
   return (
-    <div className="system-panels">
-      {panels.map((panel) => (
-        <article className="system-card" key={panel.title}>
-          <h3>
-            <Icon name={panel.icon} size={20} />
-            {panel.title}
-          </h3>
-          <dl>
-            {panel.rows.map(([label, value]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
-        </article>
-      ))}
-    </div>
+    <section className="secondary-views secondary-system">
+      <div className="secondary-intro">
+        <h2>Collector and access details</h2>
+        <p>Check snapshot coverage and the limits of the activity data shown here.</p>
+      </div>
+      <div className="system-panels">
+        {panels.map((panel) => (
+          <article className="system-card" key={panel.title}>
+            <h3>
+              <Icon name={panel.icon} size={20} />
+              {panel.title}
+            </h3>
+            <dl>
+              {panel.rows.map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </article>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -500,7 +555,7 @@ export function OverviewView({ data }: { data: Snapshot }) {
     },
   ] as const;
   return (
-    <section className="journey-overview">
+    <section className="journey-overview secondary-views">
       <div className="journey-start">
         <a href={workspaceHref('credentials')}>
           <span className="journey-icon">
@@ -523,7 +578,10 @@ export function OverviewView({ data }: { data: Snapshot }) {
           <Icon name="arrow" size={17} />
         </a>
       </div>
-      <h2 className="journey-heading">Workspace summary</h2>
+      <div className="secondary-intro">
+        <h2 className="journey-heading">Workspace summary</h2>
+        <p>Organization totals and recent changes across projects.</p>
+      </div>
       <div className="metrics">
         {metrics.map((metric) => (
           <article className="metric" key={metric.label}>
@@ -583,7 +641,10 @@ export function OverviewView({ data }: { data: Snapshot }) {
             </table>
           </div>
         ) : (
-          <p className="empty">No projects in the snapshot.</p>
+          <div className="empty secondary-empty">
+            <p>No projects in the loaded snapshot.</p>
+            <a href={workspaceHref('projects')}>Open project directory</a>
+          </div>
         )}
       </section>
     </section>

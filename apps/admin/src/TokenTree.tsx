@@ -1,6 +1,7 @@
 import type { CredentialMetadata, Snapshot } from './types';
 import { userName } from './labels';
 import { Icon } from './Icons';
+import './token-tree.css';
 const family = (s: string) =>
   ({
     claude: 'Claude Code',
@@ -25,6 +26,8 @@ export function TokenTree({
   const revoked = Boolean(c.revoked_at),
     expired = Date.parse(c.expires_at) <= Date.now();
   const disabled = data.users?.find((u) => u.id === c.subject_id)?.disabled;
+  const renewalTime = c.renew_until ? Date.parse(c.renew_until) : NaN;
+  const renewalOpen = Number.isFinite(renewalTime) && renewalTime > Date.now();
   return (
     <details className="table-panel credential-tree">
       <summary>
@@ -54,6 +57,22 @@ export function TokenTree({
           Expires {new Date(c.expires_at).toLocaleString()} ·{' '}
           {c.include_future_projects ? 'Current + future projects' : 'Selected projects'}
         </p>
+        <p className="credential-renewal">
+          {Number.isFinite(renewalTime)
+            ? `${renewalOpen ? 'Renewal authorized until' : 'Renewal window ended'} ${new Date(renewalTime).toLocaleString()}.`
+            : c.renew_until === null
+              ? 'No automatic renewal authorized.'
+              : 'Renewal authorization unavailable in this snapshot.'}
+          {renewalOpen && !revoked && !expired && !disabled && (
+            <> Eligible managed Macs may rotate within 7 days before expiry.</>
+          )}
+        </p>
+        {(expired || revoked) && (
+          <p className="credential-recovery">
+            To reconnect, have the teammate submit a new setup request and approve it against their
+            existing profile.
+          </p>
+        )}
         {c.connections.map((h) => (
           <details key={h.client_family} className="harness-child">
             <summary>

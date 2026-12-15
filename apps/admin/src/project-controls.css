@@ -1,0 +1,142 @@
+.shell .project-control-eyebrow {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--console-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.shell :is(.project-sharing-preview, .exploration-controls) {
+  min-width: 0;
+  padding: 16px 18px;
+  border-radius: var(--radius-card);
+  background: var(--panel-surface);
+}
+
+.shell :is(.project-sharing-preview, .exploration-controls) > summary {
+  min-height: 28px;
+  color: var(--console-ink);
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.shell :is(.project-sharing-preview, .exploration-controls) > summary::marker {
+  color: var(--action);
+}
+
+.shell .project-control-description,
+.shell :is(.project-sharing-preview, .exploration-controls) > p {
+  color: var(--console-muted);
+  line-height: 1.55;
+}
+
+.shell .project-sharing-controls,
+.shell
+  .journey-project-controls
+  .project-sharing
+  :is(.project-ceiling-form, .project-exception-form) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  align-items: end;
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.shell :is(.project-sharing-controls, .project-ceiling-form, .project-exception-form) label {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  color: var(--console-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.shell
+  :is(.project-sharing-controls, .project-ceiling-form, .project-exception-form)
+  :is(select, input:not([type='checkbox'])) {
+  width: 100%;
+  min-width: 0;
+}
+
+.shell .project-exception-form label:has(input[type='checkbox']) {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 8px;
+  font-weight: 450;
+  line-height: 1.5;
+}
+
+.shell .project-exception-form label:has(input[type='checkbox']) input {
+  flex: 0 0 auto;
+  margin-top: 3px;
+}
+
+.shell :is(.project-ceiling-form, .project-exception-form) button {
+  justify-self: start;
+}
+
+.shell .exploration-controls h3 {
+  margin: 20px 0 8px;
+  color: var(--console-ink);
+  font-size: 15px;
+}
+
+.shell .project-sharing-routes li {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius-control);
+  background: var(--subtle-surface);
+  line-height: 1.5;
+}
+
+.shell .project-sharing-routes li span {
+  color: var(--console-muted);
+  font-size: 12px;
+}
+
+.shell .project-control-notice {
+  padding: 10px 12px;
+  border-left: 3px solid var(--console-line);
+  background: var(--subtle-surface);
+}
+
+.shell .project-exception-list {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.shell .project-exception-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius-control);
+}
+
+@media (max-width: 650px) {
+  .shell :is(.project-sharing-preview, .exploration-controls) {
+    padding: 12px;
+  }
+
+  .shell .project-sharing-controls,
+  .shell
+    .journey-project-controls
+    .project-sharing
+    :is(.project-ceiling-form, .project-exception-form) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shell :is(.project-ceiling-form, .project-exception-form) button {
+    justify-self: stretch;
+  }
+}

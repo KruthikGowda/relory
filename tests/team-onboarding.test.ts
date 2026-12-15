@@ -9,12 +9,31 @@ import { buildAdminDashboard } from '../scripts/admin-dashboard-app.js';
 import {
   enableClaudeMarketplaceUpdates,
   preparePackages,
+  maintainManagedConnection,
   refreshRuntime,
 } from '../scripts/team-installer.js';
 import { teamMcp, teamPrompt } from '../scripts/team-runtime.js';
 import { ContextService } from '../packages/application/src/index.js';
 import type { Database } from '../packages/storage/src/index.js';
 import { fixture } from './helpers.js';
+
+test('daily renewal and runtime updates proceed independently and report partial failures', async () => {
+  const origin = 'https://pilot.example.test';
+  const refresh = vi.fn(async () => {});
+  const renew = vi.fn(async () => 'renewed' as const);
+  const failed = async () => {
+    throw Error('offline');
+  };
+  await expect(maintainManagedConnection('fixture', origin, failed, renew)).rejects.toThrow(
+    'maintenance incomplete',
+  );
+  expect(renew).toHaveBeenCalledWith(origin);
+  await expect(maintainManagedConnection('fixture', origin, refresh, failed)).rejects.toThrow(
+    'maintenance incomplete',
+  );
+  expect(refresh).toHaveBeenCalledWith('fixture', origin);
+  expect(await maintainManagedConnection('fixture', origin, refresh, renew)).toBe('renewed');
+});
 
 test('Claude setup enables only the pilot marketplace and leaves repeated setup idempotent', async () => {
   const root = await mkdtemp(join(tmpdir(), 'relory-claude-updates-'));

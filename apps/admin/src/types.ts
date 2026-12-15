@@ -4,6 +4,7 @@ export type CredentialMetadata = {
   subject_id: string;
   created_at: string;
   expires_at: string;
+  renew_until?: string | null;
   revoked_at: string | null;
   scopes: string[];
   include_future_projects: boolean;

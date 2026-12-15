@@ -40,6 +40,9 @@ test('dedicated organization-bound control role issues/revokes named tokens with
     const p = await api.authenticateOrganization(`Bearer ${created.token}`);
     expect(p.organizationId).toBe(f.org);
     const list = await control.listCredentials();
+    expect(list.credentials).toContainEqual(
+      expect.objectContaining({ id: created.credential_id, renew_until: null }),
+    );
     expect(JSON.stringify(list)).not.toContain(String(created.token));
     expect(JSON.stringify(list)).not.toContain('token_hash');
     const outsider = await control
@@ -276,7 +279,20 @@ test('dedicated organization-bound control role issues/revokes named tokens with
     await expect(
       control.requestAccess({ username: 'approval-fixture', proof, team_id: team }),
     ).rejects.toThrow();
-    expect(await control.decideAccess({ ...decision, team_id: team })).toEqual({ decided: true });
+    await expect(
+      control.requestAccess({ username: 'request-renewal', proof, auto_renew: true }),
+    ).rejects.toThrow();
+    await expect(control.claimAccess({ ...claim, auto_renew: true })).rejects.toThrow();
+    for (const invalid of [
+      { ...decision, credential: null, auto_renew: true },
+      { ...decision, credential: { ...decision.credential, days: 7 }, auto_renew: true },
+      { ...decision, credential: { ...decision.credential, auto_renew: true } },
+      { ...decision, auto_renew: 90 },
+    ])
+      await expect(control.decideAccess(invalid)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    expect(await control.decideAccess({ ...decision, team_id: team, auto_renew: true })).toEqual({
+      decided: true,
+    });
     expect(
       (await control.listAccessRequests()).find((row) => (row as { id: string }).id === pending.id),
     ).toMatchObject({ state: 'approved', team_id: team });
@@ -295,6 +311,18 @@ test('dedicated organization-bound control role issues/revokes named tokens with
     const receipt = await control.claimAccess(claim);
     expect(receipt).toEqual({ state: 'claimed', credential_id: pending.id });
     expect(await control.claimAccess(claim)).toEqual(receipt);
+    const renewable = (
+      await f.owner.query(
+        `SELECT c.renew_until, c.renew_until=c.created_at+interval '90 days' AS bounded,
+      (SELECT count(*)::int FROM app.credential_control_events e WHERE e.credential_id=c.id AND e.action='renewal_enable') AS approvals
+      FROM app.organization_credentials c WHERE c.id=$1`,
+        [pending.id],
+      )
+    ).rows[0]!;
+    expect(renewable).toMatchObject({ bounded: true, approvals: 1 });
+    expect((await control.listCredentials()).credentials).toContainEqual(
+      expect.objectContaining({ id: pending.id, renew_until: expect.any(String) }),
+    );
     await expect(
       control.claimAccess({ ...claim, credential_hash: 'f'.repeat(64) }),
     ).rejects.toMatchObject({
@@ -320,6 +348,23 @@ test('dedicated organization-bound control role issues/revokes named tokens with
       (await f.owner.query('SELECT route_id FROM app.handoff_team_routes WHERE team_id=$1', [team]))
         .rows,
     ).toEqual([]);
+    const singleProof = randomBytes(32).toString('base64url');
+    const single = await control.requestAccess({ username: 'single-term', proof: singleProof });
+    const singleDecision = {
+      id: single.id,
+      pairing_code: single.pairing_code,
+      credential: { subject_id: approved.subjectId, name: 'Single device', days: 30 },
+    };
+    await control.decideAccess({ ...singleDecision, auto_renew: true });
+    await control.decideAccess(singleDecision);
+    await control.claimAccess({
+      id: single.id,
+      proof: singleProof,
+      credential_hash: tokenDigest(newToken()),
+    });
+    expect((await control.listCredentials()).credentials).toContainEqual(
+      expect.objectContaining({ id: single.id, renew_until: null }),
+    );
     const declined = await control.requestAccess({
       username: 'declined-fixture',
       proof: 'b'.repeat(43),

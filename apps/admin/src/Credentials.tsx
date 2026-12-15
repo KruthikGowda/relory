@@ -61,6 +61,7 @@ export default function Credentials({
     [displayName, setDisplayName] = useState(''),
     [role, setRole] = useState('contributor'),
     [days, setDays] = useState(30),
+    [autoRenew, setAutoRenew] = useState(true),
     [notice, setNotice] = useState(''),
     [scope, setScope] = useState<'' | 'selected' | 'organization'>('selected'),
     [organizationConfirmed, setOrganizationConfirmed] = useState(false),
@@ -145,6 +146,8 @@ export default function Credentials({
     setNotice('');
     setManualOpen(false);
     setReview(request);
+    setDays(30);
+    setAutoRenew(true);
     setTeamId(request.team_id ?? '');
     setPairingCode('');
     setName('Relory managed setup');
@@ -220,6 +223,7 @@ export default function Credentials({
                   id: review.id,
                   pairing_code: pairingCode.trim().toUpperCase(),
                   credential,
+                  ...(days === 30 && autoRenew ? { auto_renew: true } : {}),
                   team_id: teamId || null,
                   ...(person === 'new' && scope === 'organization' && organizationConfirmed
                     ? { organization_scope_confirmed: true }
@@ -643,6 +647,23 @@ export default function Credentials({
                 </span>
               </label>
             </div>
+            {review && days === 30 && (
+              <div className="managed-renewal-option">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={autoRenew}
+                    onChange={(event) => setAutoRenew(event.target.checked)}
+                    aria-describedby="managed-renewal-help"
+                  />
+                  <span>Allow automatic renewal on eligible managed Macs</span>
+                </label>
+                <p id="managed-renewal-help">
+                  Eligible managed Macs can rotate credentials within 7 days before expiry, for up
+                  to 90 days from claim.
+                </p>
+              </div>
+            )}
             {person === 'new' ? (
               <div className="credential-scope">
                 <label>

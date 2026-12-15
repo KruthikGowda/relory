@@ -1,0 +1,84 @@
+.shell .secondary-views .secondary-intro {
+  margin: 0 0 var(--space-4);
+}
+
+.shell .secondary-views .secondary-intro h2 {
+  margin: 0 0 4px;
+  color: var(--console-ink);
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.shell .secondary-views .secondary-intro p,
+.shell .secondary-views .secondary-empty p {
+  margin: 0;
+  color: var(--console-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.shell .secondary-views .secondary-empty,
+.shell .secondary-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.shell .secondary-text-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--action);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.shell .secondary-system .system-card h3 {
+  color: var(--console-ink);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.shell .secondary-system .system-card dt {
+  color: var(--console-muted);
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.shell .secondary-system .system-card dd {
+  color: var(--console-ink);
+  font-size: 14px;
+  line-height: 1.5;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.shell .secondary-views :is(button, a, input, summary):focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: 3px;
+}
+
+@media (max-width: 760px) {
+  .shell .secondary-system .system-panels {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shell .secondary-views .person-card {
+    overflow-wrap: anywhere;
+  }
+
+  .shell .secondary-views .directory-search {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+.shell .secondary-insights .insight-sample-note {
+  color: var(--console-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0 0 12px;
+}

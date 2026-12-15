@@ -24,11 +24,13 @@ const decision = z
     pairing_code: pairingCode,
     credential: credentialIssueSchema.nullable(),
     team_id: uuid.nullable().optional(),
+    auto_renew: z.literal(true).optional(),
     organization_scope_confirmed: z.literal(true).optional(),
   })
   .refine(
     (value) => {
       const credential = value.credential;
+      if (value.auto_renew && credential?.days !== 30) return false;
       if (!credential || credential.subject_id) return !value.organization_scope_confirmed;
       return credential.project_ids
         ? !value.organization_scope_confirmed
@@ -81,7 +83,7 @@ export class AccessRequests {
       .query('SELECT app.control_decide_access($1,$2,$3,$4) AS changed', [
         value.id,
         value.pairing_code,
-        value.credential,
+        value.auto_renew ? { ...value.credential, auto_renew: true } : value.credential,
         value.team_id ?? null,
       ])
       .catch((error: { code?: string }) => {

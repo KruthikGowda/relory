@@ -171,9 +171,10 @@ export default function WorkspaceReviews({
   return (
     <section className="workspace-reviews" aria-labelledby="workspace-reviews-title">
       <div className="workspace-review-title">
-        <h2 id="workspace-reviews-title">
-          <Icon name="project" size={18} /> Project reviews
-        </h2>
+        <div className="workspace-review-heading">
+          <span className="project-control-eyebrow">Project governance</span>
+          <h2 id="workspace-reviews-title">Project reviews</h2>
+        </div>
         <button
           className="secondary"
           disabled={loading || busy}
@@ -183,7 +184,7 @@ export default function WorkspaceReviews({
             void load();
           }}
         >
-          <Icon name="refresh" size={15} /> Refresh reviews
+          <Icon name="refresh" size={15} /> Refresh
         </button>
       </div>
       <p>
@@ -196,6 +197,11 @@ export default function WorkspaceReviews({
           Showing the selected project.{' '}
           <a href={workspaceHref('projects')}>Show all project reviews</a>
         </p>
+      )}
+      {rows && !unavailable && (
+        <div className="workspace-review-count" aria-label="Review summary">
+          <strong>{pending.length}</strong> awaiting review
+        </div>
       )}
       {loading && <p role="status">Loading project reviews…</p>}
       {unavailable && (

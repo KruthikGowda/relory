@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { projectName, timeLabel, userName } from './labels';
 import type { Snapshot } from './types';
+import './project-controls.css';
 
 type Role = 'reader' | 'contributor' | 'maintainer';
 type Limits = Record<Role, number>;
@@ -83,9 +84,9 @@ export function ExplorationControls({ data, project }: { data: Snapshot; project
   const eligible = !!member && !!control?.limits && [1, 2].includes(control.limits[member.role]);
   if (!origin) return null;
   return (
-    <details className="project-sharing">
+    <details className="project-sharing exploration-controls">
       <summary>Manage exploration limits</summary>
-      <p>
+      <p className="project-control-description">
         Limits apply to explicit exploration. Existing project and source permissions still apply.
       </p>
       <label>
@@ -116,7 +117,9 @@ export function ExplorationControls({ data, project }: { data: Snapshot; project
               ? 'Role ceilings are configured.'
               : 'No ceilings configured. Existing membership-based exploration applies.'}
           </p>
+          <h3>Role ceilings</h3>
           <form
+            className="project-ceiling-form"
             onSubmit={(e) => {
               e.preventDefault();
               void mutate('limits', { project_id: origin, ...limits });
@@ -148,6 +151,7 @@ export function ExplorationControls({ data, project }: { data: Snapshot; project
             cannot be extended.
           </p>
           <form
+            className="project-exception-form"
             onSubmit={(e) => {
               e.preventDefault();
               if (eligible && member && target && confirmed)
@@ -225,7 +229,7 @@ export function ExplorationControls({ data, project }: { data: Snapshot; project
           </form>
           <h3>Exceptions</h3>
           {control.exceptions.length ? (
-            <ul>
+            <ul className="project-exception-list">
               {control.exceptions.map((entry) => {
                 const current = control.members.find((m) => m.subject_id === entry.subject_id);
                 const inactive =

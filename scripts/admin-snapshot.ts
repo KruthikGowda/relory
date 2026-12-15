@@ -39,7 +39,7 @@ export async function collectAdminSnapshot(sql: Sql, organization: string) {
     LEFT JOIN app.memberships m ON m.project_id=s.project_id AND m.subject_id=s.subject_id AND m.organization_id=s.organization_id
     WHERE s.organization_id=$1 GROUP BY s.id,m.role ORDER BY last_seen DESC NULLS LAST,s.id LIMIT 201`);
   const credentials =
-    await rows(`SELECT c.id,c.label AS name,c.subject_id,c.created_at,c.expires_at,c.revoked_at,c.scopes,m.include_future_projects,
+    await rows(`SELECT c.id,c.label AS name,c.subject_id,c.created_at,c.expires_at,c.renew_until,c.revoked_at,c.scopes,m.include_future_projects,
     COALESCE((SELECT jsonb_agg(x) FROM (SELECT a.client_family,count(*)::int AS calls,min(a.created_at) AS first_seen,max(a.created_at) AS last_seen FROM app.organization_activity_events a WHERE a.credential_id=c.id GROUP BY a.client_family) x),'[]'::jsonb) AS connections,
     COALESCE((SELECT jsonb_agg(x) FROM (SELECT p.id,p.name,count(a.id)::int AS calls,max(a.created_at) AS last_seen FROM app.sessions s JOIN app.projects p ON p.id=s.project_id LEFT JOIN app.activity_events a ON a.session_id=s.id AND a.organization_id=c.organization_id WHERE s.organization_credential_id=c.id GROUP BY p.id,p.name) x),'[]'::jsonb) AS projects
     FROM app.organization_credentials c JOIN app.organization_memberships m USING(organization_id,subject_id)

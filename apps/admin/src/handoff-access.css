@@ -80,3 +80,76 @@
     flex: 1;
   }
 }
+
+.shell .handoff-access-intro,
+.shell .handoff-access-row-heading {
+  min-width: 0;
+}
+
+.shell .handoff-access-row-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.shell .handoff-access-state {
+  padding: 3px 9px;
+  border-radius: 20px;
+  background: var(--subtle-surface);
+  color: var(--console-ink);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.shell .handoff-access-state:is(.expired, .blocked) {
+  background: #faedda;
+  color: #82491c;
+}
+
+.shell .handoff-access-row dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr));
+  gap: 10px 18px;
+}
+
+.shell .handoff-access-row dt {
+  margin-bottom: 3px;
+  font-weight: 600;
+}
+
+.shell .handoff-access-row form {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: var(--radius-control);
+  background: var(--subtle-surface);
+}
+
+.shell .handoff-role-hint {
+  flex-basis: 100%;
+  font-size: 12px;
+}
+
+@media (max-width: 650px) {
+  .shell .handoff-access-row {
+    padding: 12px;
+  }
+
+  .shell .handoff-access-row form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shell .handoff-access-row form label,
+  .shell .handoff-access-row form input {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+  }
+
+  .shell .handoff-access-row dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

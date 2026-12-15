@@ -52,6 +52,16 @@ For the console’s database login, use your administrator tooling to create a d
 
 The installer detects supported clients available on the teammate’s PATH. It requires macOS and Node.js 22+ and may ask for native hook approval. Standard MCP connections also work with supported clients on other platforms.
 
+## Managed renewal and recovery
+
+On a 30-day managed setup request, review **Allow automatic renewal** before approving. The console selects this option by default. Clear it for one-time access. The operator-only `POST /admin/access-requests` decision accepts an optional top-level `auto_renew: true` only on a 30-day approval. Omitting the field keeps the original expiry. Shorter grants, direct credential issuance and invitations do not opt in. The requester cannot set this option. Apply migration 090 before updating the console and collector.
+
+The managed Mac checks daily and can rotate a live credential in its final seven days. Each replacement retains the same identity and scopes, lasts at most 30 days and ends by the original 90-day approval deadline. The old credential is revoked on rotation. The console shows the authorized deadline from `renew_until` in credential metadata. This records operator permission. It does not confirm a Mac has checked in. The Mac must be online and able to use Keychain before expiry.
+
+For an existing eligible live connection an operator can run `node --env-file=.env --import tsx scripts/approve-native-credential-renewal.ts CREDENTIAL_UUID 90` from the operator host. Verify the person and device first. This enables renewal once and leaves current credentials and project memberships intact. Legacy clients without the managed updater need to connect through `/setup`.
+
+If access already expired, open `/setup` on the teammate’s Mac, request access with the existing username and verify the pairing code with the operator. Select the existing profile under **Access → Credentials** and confirm its projects before approving. Never copy a teammate’s token or re-enable a revoked credential.
+
 ## Adding a repository to shared memory
 
 An enrolled developer opens a Git checkout with a credential-free HTTPS or SSH origin. Supported macOS hooks ask whether to add that repository to Relory. Choose **Yes** to create or join the shared project on the next eligible hook. Choose **No** to keep using the inbox without automatic registration or capture for that checkout. The Mac remembers the choice per server, credential and normalized repository. Credential rotation can prompt again. Relory uses the lowercased host and complete namespace, so GitHub and GitLab projects with the same short name stay separate.

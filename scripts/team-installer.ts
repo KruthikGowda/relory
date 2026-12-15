@@ -663,6 +663,19 @@ async function install(root: string, origin: string, code?: string, requestAcces
     process.exitCode = 1;
   }
 }
+// The update server and the credential service can fail independently.
+export async function maintainManagedConnection(
+  root: string,
+  origin: string,
+  refresh = refreshRuntime,
+  renew = renewManagedConnection,
+) {
+  const [runtime, connection] = await Promise.allSettled([refresh(root, origin), renew(origin)]);
+  if (runtime.status === 'rejected' || connection.status === 'rejected')
+    throw Error('Relory maintenance incomplete.');
+  return connection.value;
+}
+
 async function main() {
   const [, , mode, server, code] = process.argv;
   if (process.platform !== 'darwin' || Number(process.versions.node.split('.')[0]) < 22)
@@ -675,8 +688,7 @@ async function main() {
   await mkdir(root, { recursive: true, mode: 0o700 });
   await assertPrivateDirectory(root);
   if (mode === 'update') {
-    await refreshRuntime(root, origin);
-    if ((await renewManagedConnection(origin)) === 'renewed')
+    if ((await maintainManagedConnection(root, origin)) === 'renewed')
       process.stdout.write('Relory connection renewed.\n');
   } else if (mode === 'install' && code) await install(root, origin, code);
   else if (mode === 'request') await install(root, origin, undefined, true);
