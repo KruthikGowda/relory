@@ -1,3 +1,4 @@
+import { buildCompactMemory } from './knowledge-compact.js';
 import type { GetContext, Principal } from '../../domain/src/index.js';
 import { AppError } from '../../domain/src/index.js';
 import type { Sql } from '../../storage/src/index.js';
@@ -132,7 +133,12 @@ export async function retrieveKnowledge(
         paths,
         preference: Number(row.preference),
         created_at: new Date(String(row.created_at)).toISOString(),
-        expires_at: new Date(String(row.expires_at)).toISOString(),
+        expires_at: new Date(
+          Math.min(
+            new Date(String(row.expires_at)).getTime(),
+            row.valid_until ? new Date(String(row.valid_until)).getTime() : Infinity,
+          ),
+        ).toISOString(),
         ...(row.supersedes_record_id
           ? { supersedes_record_id: String(row.supersedes_record_id) }
           : {}),
@@ -216,7 +222,10 @@ export async function retrieveKnowledge(
   const context: Row[] = [];
   const related: Row = { results: [], truncated: partial };
   const body = { context, overlapping_work: [], related_context: related };
-  const reserve = Math.min(3000, Math.floor(input.max_bytes * 0.32));
+  const reserve =
+    mode === 'compact'
+      ? Math.min(1300, Math.floor(input.max_bytes * 0.25))
+      : Math.min(3000, Math.floor(input.max_bytes * 0.32));
   const graph = { edges: [] as Row[], truncated: partial, trust: 'inferred' };
   const included = new Set<string>();
   for (const edge of links) {
@@ -247,7 +256,11 @@ export async function retrieveKnowledge(
       };
   }
   const budget = input.max_bytes - size(body) - 24;
-  if (budget >= 650) {
+  if (mode === 'compact' && budget >= 64) {
+    const compact = buildCompactMemory(records, budget);
+    related.knowledge_brief = compact;
+    if (compact.truncated) partial = true;
+  } else if (mode !== 'compact' && budget >= 650) {
     const brief = buildKnowledgeBrief(records, {
       mode,
       query: input.query,

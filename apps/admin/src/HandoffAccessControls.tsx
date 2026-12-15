@@ -202,6 +202,7 @@ export default function HandoffAccessControls({
                     <label>
                       Access
                       <select
+                        aria-describedby={'handoff-role-' + grant.id}
                         value={change.access}
                         onChange={(event) =>
                           setChange({ ...change, access: event.target.value as Access })
@@ -214,7 +215,7 @@ export default function HandoffAccessControls({
                         ))}
                       </select>
                     </label>
-                    <p className="handoff-role-hint">
+                    <p className="handoff-role-hint" id={'handoff-role-' + grant.id}>
                       {change.access === 'reader' && 'Read available project context.'}
                       {change.access === 'contributor' && 'Read and contribute project context.'}
                       {change.access === 'maintainer' &&
@@ -230,7 +231,7 @@ export default function HandoffAccessControls({
                           max={30}
                           step={1}
                           required
-                          value={change.days}
+                          value={change.days || ''}
                           onChange={(event) =>
                             setChange({ ...change, days: Number(event.target.value) })
                           }

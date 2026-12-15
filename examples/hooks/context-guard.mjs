@@ -260135,7 +260135,7 @@ var searchSchema = external_exports.strictObject({
   as_of: external_exports.iso.datetime({ offset: true }).optional()
 });
 var getContextSchema = external_exports.strictObject({
-  brief: external_exports.enum(["summary", "impact", "onboarding", "maintenance", "architecture"]).optional(),
+  brief: external_exports.enum(["compact", "summary", "impact", "onboarding", "maintenance", "architecture"]).optional(),
   query: external_exports.string().trim().min(1).max(512),
   paths: external_exports.array(external_exports.string().min(1).max(256)).max(20).default([]),
   kinds: external_exports.array(kinds).max(7).optional(),

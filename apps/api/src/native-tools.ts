@@ -92,7 +92,7 @@ export function registerNativeTools(
     const description =
       guidance +
       (allowed.includes('get_context')
-        ? ' For orientation or change analysis use get_context with brief onboarding or impact, max_bytes 12000. Verify citations.'
+        ? ' Start with get_context brief compact. Verify cited versions with read_context and local code. Use impact for dependencies.'
         : '') +
       (allowed.includes('ensure_workspace')
         ? ' Only after developer confirmation, ensure_workspace {repository:"host/group/name",confirmed:true} joins the shared project.'

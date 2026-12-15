@@ -5,9 +5,40 @@ import { ActivityTable } from './ActivityTable';
 import { Icon } from './Icons';
 import { workspaceHref } from './workspace-route';
 import { runWindowModel } from './run-model';
+const runColumns = [
+  'Task / project',
+  'Agent / owner',
+  'State',
+  'Input / output',
+  'Cache read / write',
+  'Accounting units',
+];
 const number = (n: number) => new Intl.NumberFormat('en').format(n);
 export default function LiveRuns({ data, project }: { data: Snapshot; project: string }) {
-  const { runs, events, leases, transfers } = runWindowModel(data, project);
+  if (data.observations?.status !== 'available') {
+    return (
+      <section className="table-panel journey-panel" role="status">
+        <div className="table-title">
+          <h2>Run observations unavailable</h2>
+        </div>
+        <p className="journey-note">
+          The latest snapshot has no run report.{' '}
+          <a href={workspaceHref('activity', project)}>View agent events</a> for this scope.
+        </p>
+      </section>
+    );
+  }
+  return <RunList data={data} project={project} model={runWindowModel(data, project)} />;
+}
+function RunList({
+  data,
+  project,
+  model: { runs, events, leases, transfers },
+}: {
+  data: Snapshot;
+  project: string;
+  model: ReturnType<typeof runWindowModel>;
+}) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(0);
@@ -61,9 +92,23 @@ export default function LiveRuns({ data, project }: { data: Snapshot; project: s
             'activity',
           ],
           [
-            'Memory review activity',
-            `${events.filter((e) => e.operation === 'context_hook.prompt').length} starts · ${events.filter((e) => ['complete_task', 'context_hook.stop.reviewed'].includes(e.operation) && e.outcome === 'ok').length} review receipts`,
-            `${events.filter((e) => e.operation === 'context_hook.stop.review_pending').length} pending reviews`,
+            'Successful review events',
+            number(
+              events.filter(
+                (e) =>
+                  ['review_context', 'context_hook.stop.reviewed'].includes(e.operation) &&
+                  e.outcome === 'ok',
+              ).length,
+            ),
+            number(
+              events.filter(
+                (e) =>
+                  [
+                    'context_hook.stop.review_pending',
+                    'context_hook.stop.review_required',
+                  ].includes(e.operation) && e.outcome === 'ok',
+              ).length,
+            ) + ' unconfirmed or required reviews in this sample',
             'agent',
           ],
         ].map(([label, value, caption, icon]) => (
@@ -118,10 +163,12 @@ export default function LiveRuns({ data, project }: { data: Snapshot; project: s
           </div>
         )}
       </section>
-      <section className="table-panel journey-panel">
+      <section className="table-panel journey-panel run-register">
         <div className="table-title">
           <h2>Agent runs</h2>
-          <span className="count-chip">{runs.length} registered runs</span>
+          <span className="count-chip" aria-live="polite">
+            {filtered.length} of {runs.length} {runs.length === 1 ? 'run' : 'runs'}
+          </span>
         </div>
         <p className="journey-note">
           Token counts come from the harness. MCP latency covers server processing.
@@ -168,39 +215,34 @@ export default function LiveRuns({ data, project }: { data: Snapshot; project: s
             <table>
               <thead>
                 <tr>
-                  {[
-                    'Task / project',
-                    'Agent / owner',
-                    'State',
-                    'Input / output',
-                    'Cache read / write',
-                    'Accounting units',
-                  ].map((t) => (
-                    <th key={t}>{t}</th>
+                  {runColumns.map((t) => (
+                    <th key={t} scope="col">
+                      {t}
+                    </th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {filtered.slice(currentPage * 20, (currentPage + 1) * 20).map((r) => (
                   <tr key={r.id}>
-                    <td>
+                    <td data-label={runColumns[0]}>
                       <b>{r.label}</b>
                       <small>{projectName(data, r.project_id)}</small>
                       <small>Started {timeLabel(r.started_at)}</small>
                       {r.finished_at && <small>Finished {timeLabel(r.finished_at)}</small>}
                     </td>
-                    <td>
+                    <td data-label={runColumns[1]}>
                       <b>
                         {r.harness === 'claude_desktop_code' ? 'Claude Desktop Code' : 'Codex CLI'}
                       </b>
                       <small>{userName(data, r.subject_id)}</small>
                     </td>
-                    <td>
+                    <td data-label={runColumns[2]}>
                       <span className={`status-pill ${r.status === 'failed' ? 'warning' : ''}`}>
                         {r.status.replaceAll('_', ' ')}
                       </span>
                     </td>
-                    <td>
+                    <td data-label={runColumns[3]}>
                       {r.usage ? (
                         <>
                           <b>
@@ -212,12 +254,12 @@ export default function LiveRuns({ data, project }: { data: Snapshot; project: s
                         'Unavailable'
                       )}
                     </td>
-                    <td>
+                    <td data-label={runColumns[4]}>
                       {r.usage
                         ? `${r.usage.cache_read_tokens === null ? '—' : number(r.usage.cache_read_tokens)} / ${r.usage.cache_write_tokens === null ? '—' : number(r.usage.cache_write_tokens)}`
                         : '—'}
                     </td>
-                    <td>
+                    <td data-label={runColumns[5]}>
                       {r.usage
                         ? `${number(r.usage.accounting_units)} ${r.harness === 'claude_desktop_code' ? 'model requests' : 'completed turns'}`
                         : '—'}
@@ -232,14 +274,7 @@ export default function LiveRuns({ data, project }: { data: Snapshot; project: s
           <div className="empty">
             {runs.length
               ? 'No runs match these filters.'
-              : data.observations?.status === 'unavailable'
-                ? 'Run observations are unavailable.'
-                : 'No local runs registered in this scope.'}
-            {runs.length > 0 && (
-              <button className="secondary" onClick={reset}>
-                Clear filters
-              </button>
-            )}
+              : 'No local runs registered in this scope.'}
           </div>
         )}
         {pages > 1 && (
@@ -267,7 +302,7 @@ export default function LiveRuns({ data, project }: { data: Snapshot; project: s
         <p className="run-note">
           Usage updated{' '}
           {data.observations?.generated_at
-            ? new Date(data.observations.generated_at).toLocaleTimeString()
+            ? timeLabel(data.observations.generated_at)
             : 'unavailable'}
           . Browser updates follow the dashboard refresh cadence.
         </p>
@@ -301,12 +336,17 @@ export default function LiveRuns({ data, project }: { data: Snapshot; project: s
                 ) : (
                   <small>No edit paths announced</small>
                 )}
-                <small>Lease expires {new Date(l.expires_at).toLocaleTimeString()}</small>
+                <small>
+                  {Date.parse(l.expires_at) > Date.now() ? 'Expires' : 'Expired'}{' '}
+                  {timeLabel(l.expires_at)}
+                </small>
               </article>
             );
           })}
         </div>
-        <p className="run-note">Leases are advisory.</p>
+        <p className="run-note">
+          {leases.length ? 'Leases are advisory.' : 'No leases recorded in these run windows.'}
+        </p>
       </section>
       <ActivityTable data={data} events={events} project={project} />
     </div>

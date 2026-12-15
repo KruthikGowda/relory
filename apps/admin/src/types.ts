@@ -54,6 +54,8 @@ export type Snapshot = {
     added_week: number;
     last_added: string | null;
   }[];
+  project_memory_retained?: boolean;
+  review_counts?: { projects: number; overdue: number; access: number };
   ticket_totals?: { open: number; resolved: number; events: number };
   credentials?: CredentialMetadata[];
   observations?: {

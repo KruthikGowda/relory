@@ -14,6 +14,10 @@ import { assertPrivateDirectory, readPrivateFile } from '../packages/security/sr
 const MAX_CACHE_AGE = 60 * 60_000;
 const RECHECK_AFTER = 30 * 60_000;
 const readBatchSize = 80;
+const retainedUntil = Date.parse('9999-12-31T00:00:00Z');
+// Retention can change without a content version bump. Revalidate old projections
+// once through read_context instead of extending their cached deadlines locally.
+const noteFormat = 2;
 const managed = '<!-- Relory Obsidian sync -->\n';
 const version = z.number().int().positive();
 const projectSchema = z.object({ id: uuid, name: z.string() });
@@ -41,6 +45,7 @@ const checkSchema = z.object({
   checked: z.number(),
   title: z.string().optional(),
   expires: z.number().optional(),
+  note_format: z.number().int().positive().optional(),
 });
 
 const hasCode = (error: unknown, code: string | number) =>
@@ -114,10 +119,8 @@ export function renderReloryRecord(
   const parsed = recordSchema.safeParse(response);
   if (!parsed.success) return undefined;
   const data = parsed.data;
-  const expires = Math.min(
-    Date.parse(data.expires_at),
-    data.valid_until ? Date.parse(data.valid_until) : Infinity,
-  );
+  const retention = Date.parse(data.expires_at);
+  const expires = Math.min(retention, data.valid_until ? Date.parse(data.valid_until) : Infinity);
   if (
     data.id !== record.id ||
     project.id !== record.project_id ||
@@ -128,6 +131,10 @@ export function renderReloryRecord(
   )
     return undefined;
   const title = label(data.title) || 'Relory memory';
+  const expiryLabel =
+    retention === retainedUntil && expires === retainedUntil
+      ? 'No scheduled expiry'
+      : `Expires ${new Date(expires).toISOString()}`;
   // Literal presentation prevents imported Obsidian embeds, links, and HTML from executing.
   const fence = '`'.repeat(
     Math.max(2, ...Array.from(data.content.matchAll(/`+/g), (run) => run[0].length)) + 1,
@@ -142,7 +149,7 @@ export function renderReloryRecord(
       `[[${localNote(record)}|Add or edit my notes for this memory]]`,
       '',
       `Relory project ${label(project.name)} · ${label(data.kind)} · ${data.state} · version ${data.version}`,
-      `\nRecord \`${record.id}\` · Unverified evidence · Expires ${new Date(expires).toISOString()}`,
+      `\nRecord \`${record.id}\` · Unverified evidence · ${expiryLabel}`,
       '',
       fence,
       data.content,
@@ -220,13 +227,20 @@ export async function projectCache(
   // authenticated read path when project membership is confirmed.
   const known =
     inventory === undefined && projects !== undefined
-      ? [...checks.values()]
+      ? // A legacy deadline may have just elapsed. Evict its generated file above,
+        // but the previous receipt can still identify it for an authorized re-read.
+        prior
           .filter((check) => projectMap.has(check.project_id))
           .map(({ id, project_id, version }) => ({ id, project_id, version }))
       : [];
   const todo = (inventory ?? known).filter((record) => {
     const check = checks.get(noteName(record));
-    return !check || check.version !== record.version || now - check.checked >= RECHECK_AFTER;
+    return (
+      !check ||
+      check.version !== record.version ||
+      (check.title !== undefined && check.note_format !== noteFormat) ||
+      now - check.checked >= RECHECK_AFTER
+    );
   });
   todo.sort(
     (left, right) =>
@@ -272,7 +286,13 @@ export async function projectCache(
         throw new Error('Cache destination already in use');
       if (!current || withoutVaultLinks(current) !== note.markdown)
         await writeAtomic(destination, note.markdown);
-      checks.set(key, { ...currentRecord, checked: now, title: note.title, expires: note.expires });
+      checks.set(key, {
+        ...currentRecord,
+        checked: now,
+        title: note.title,
+        expires: note.expires,
+        note_format: noteFormat,
+      });
     } else {
       await clearManaged(destination);
       checks.set(key, { ...currentRecord, checked: now });

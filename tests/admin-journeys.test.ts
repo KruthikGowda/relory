@@ -1,3 +1,4 @@
+import { notifications } from '../apps/admin/src/notifications.js';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { createElement, type ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -11,7 +12,7 @@ type Props = { data: Snapshot; project: string };
 let directory: string;
 let Records: ComponentType<Props>;
 let Sync: ComponentType<Props>;
-let Events: ComponentType<Props & { events: Snapshot['events'] }>;
+let Events: ComponentType<Props & { events: Snapshot['events']; initialOutcome?: 'issues' }>;
 
 beforeAll(async () => {
   await mkdir(resolve('.local'), { recursive: true, mode: 0o700 });
@@ -123,4 +124,52 @@ test('activity explains sample coverage and filters to the selected project', ()
   expect(html).toContain('Older events may be outside this sample');
   expect(html).toContain('1 event');
   expect(html).not.toContain('Project B');
+});
+
+test('issue notifications open scoped, inspectable events with session client fallback', () => {
+  const data = fixture();
+  data.sessions = [{ id: 'session', client_family: 'claude' } as Snapshot['sessions'][number]];
+  data.events.push(
+    {
+      ...data.events[0]!,
+      id: 'blocked-review',
+      outcome: 'denied',
+      client_family: 'unknown',
+      operation: 'review_context',
+      records: [{ id: 'ra', provider_project_id: 'a', version: 1 }],
+    },
+    { ...data.events[1]!, id: 'foreign-event', outcome: 'error' },
+  );
+  const html = renderToStaticMarkup(
+    createElement(Events, { data, events: data.events, project: 'a', initialOutcome: 'issues' }),
+  );
+  expect(html).toContain('blocked-review');
+  expect(html).toContain('Memory review');
+  expect(html).toContain('Claude Code');
+  expect(html).toContain('Alpha record');
+  expect(html).toContain('#memory?project=a');
+  expect(html).toContain('1 event');
+  expect(html).not.toContain('foreign-event');
+  expect(html).not.toContain('Context retrieval');
+});
+
+test('workspace notices link to queues without copying private content or double counting overdue', () => {
+  const snapshot = fixture();
+  snapshot.review_counts = { projects: 3, overdue: 1, access: 2 };
+  const items = notifications(snapshot);
+  expect(items.find((item) => item.view === 'projects')).toMatchObject({
+    count: 3,
+    target: 'workspace-reviews-title',
+  });
+  expect(items.find((item) => item.view === 'credentials')).toMatchObject({
+    count: 2,
+    target: 'access-requests-title',
+  });
+  expect(items.find((item) => item.view === 'sync')?.count).toBeGreaterThan(0);
+  expect(JSON.stringify(items)).not.toContain(snapshot.memory_sync!.entries[0]!.title);
+  expect(
+    notifications({ ...snapshot, review_counts: { projects: 0, overdue: 0, access: 0 } }).some(
+      (i) => ['credentials', 'projects'].includes(i.view),
+    ),
+  ).toBe(false);
 });

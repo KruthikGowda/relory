@@ -52,7 +52,7 @@ describe('persistent knowledge index migration', () => {
         [recordId],
       );
       const backfill = await f.owner.query(
-        "SELECT v.paths,e.entity_hash FROM app.record_versions v JOIN app.knowledge_index_edges e USING(record_id,version) WHERE v.record_id=$1 AND e.entity_kind='path' ORDER BY e.entity_hash",
+        "SELECT v.paths,replace(e.entity_hash::text,'-','') AS entity_hash FROM app.record_versions v JOIN app.knowledge_index_edges e USING(record_id,version) WHERE v.record_id=$1 AND e.entity_kind='path' ORDER BY e.entity_hash",
         [recordId],
       );
       expect(backfill.rows).toEqual(
@@ -61,6 +61,11 @@ describe('persistent knowledge index migration', () => {
           .map((entity_hash) => ({ paths: ['src/checkout/api.ts'], entity_hash })),
       );
     }
+    const storage = await f.owner.query(
+      'SELECT DISTINCT pg_column_size(entity_hash) AS bytes FROM app.knowledge_index_edges WHERE record_id=$1',
+      [recordId],
+    );
+    expect(storage.rows).toEqual([{ bytes: 16 }]);
     const kinds = await f.owner.query(
       'SELECT entity_kind,count(*)::text AS count FROM app.knowledge_index_edges WHERE record_id=$1 GROUP BY entity_kind',
       [recordId],

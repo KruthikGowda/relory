@@ -70,9 +70,24 @@
   line-height: 1.5;
 }
 
-.shell .project-exception-form label:has(input[type='checkbox']) input {
-  flex: 0 0 auto;
-  margin-top: 3px;
+.shell .project-exception-form input[type='number'] {
+  min-height: var(--control-height);
+  padding: 8px 12px;
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius-control);
+  color: var(--console-ink);
+  font: inherit;
+  font-weight: 450;
+}
+.shell .exploration-controls > label {
+  display: grid;
+  gap: 5px;
+  max-width: 26rem;
+  font-weight: 600;
+}
+.shell .exploration-controls > label select {
+  width: 100%;
+  min-width: 0;
 }
 
 .shell :is(.project-ceiling-form, .project-exception-form) button {

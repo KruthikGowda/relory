@@ -1,31 +1,182 @@
 import { useMemo, useState } from 'react';
 import type { Activity, Snapshot } from './types';
 import { Icon } from './Icons';
-import { formatBytes, projectName, userName, clientName, timeLabel } from './labels';
+import { formatBytes, projectName, userName, clientName } from './labels';
 import { workspaceHref } from './workspace-route';
 import './journeys.css';
+import './activity-log.css';
 
-const operationNames: Record<string, string> = {
-  'context_hook.prompt': 'Task context prepared',
-  'context_hook.before_edit': 'Before-edit context check',
+const names: Record<string, string> = {
+  'context_hook.prompt': 'Task context',
+  'context_hook.before_edit': 'Before-edit check',
   'context_hook.stop': 'Completion checkpoint',
-  complete_task: 'Task completed',
-  get_context: 'Context retrieved',
+  'context_hook.stop.review_pending': 'Memory review unconfirmed',
+  'context_hook.stop.review_required': 'Memory review required',
+  'context_hook.stop.reviewed': 'Memory review receipt',
+  complete_task: 'Task completion',
+  get_context: 'Context retrieval',
   read_context: 'Memory read',
   search_context: 'Context search',
-  propose_context: 'Memory proposed',
-  explore_context: 'Authorized project exploration',
-  'mcp.initialize': 'MCP session initialized',
-  'mcp.tools.list': 'Tool catalog requested',
+  propose_context: 'Memory proposal',
+  review_context: 'Memory review',
+  review_queue: 'Review queue',
+  feedback_context: 'Memory feedback',
+  explore_context: 'Project exploration',
+  'mcp.initialize': 'MCP session setup',
+  'mcp.tools.list': 'Tool catalog',
   'mcp.notifications.initialized': 'MCP client ready',
-  start_task: 'Task started',
-  get_changes: 'Changes checked',
+  'mcp.ensure_workspace': 'Project registration',
+  'mcp.send_to_teammate': 'Teammate delivery',
+  start_task: 'Task start',
+  get_changes: 'Change check',
   manage_work: 'Work coordination',
-  pre_edit_check: 'Edit overlap checked',
+  pre_edit_check: 'Edit overlap check',
 };
-const operationLabel = (operation: string) =>
-  operationNames[operation] ?? operation.replaceAll(/[_.]/g, ' ');
+const label = (operation: string) =>
+  Object.hasOwn(names, operation) ? names[operation]! : operation.replaceAll(/[_.]/g, ' ');
+const category = (operation: string) => {
+  if (/review|feedback/.test(operation)) return 'reviews';
+  if (/handoff|send_to_teammate/.test(operation)) return 'handoffs';
+  if (/context|changes/.test(operation)) return 'memory';
+  return 'other';
+};
+const outcomeLabel = (outcome: string) =>
+  outcome === 'ok'
+    ? 'Successful'
+    : outcome === 'denied'
+      ? 'Denied'
+      : outcome === 'error'
+        ? 'Error'
+        : outcome.replaceAll('_', ' ');
+const clock = new Intl.DateTimeFormat(undefined, {
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+const exact = new Intl.DateTimeFormat(undefined, {
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+  timeZoneName: 'short',
+});
 const pageSize = 25;
+
+function displayClient(e: Activity, data: Snapshot) {
+  return clientName(
+    !e.client_family || e.client_family === 'unknown'
+      ? (data.sessions.find((s) => s.id === e.session_id)?.client_family ?? null)
+      : e.client_family,
+  );
+}
+
+function EventDetails({ event: e, data }: { event: Activity; data: Snapshot }) {
+  const timestamp = Date.parse(e.created_at);
+  const when = Number.isFinite(timestamp) ? exact.format(timestamp) : 'Time unavailable';
+  return (
+    <details className="event-row">
+      <summary className="event-grid">
+        <span className="event-operation">
+          <Icon name="chevron" size={16} />
+          <span>
+            <b>{label(e.operation)}</b>
+            <small>
+              {e.transport.toUpperCase()} · {displayClient(e, data)}
+            </small>
+          </span>
+        </span>
+        <span className="event-owner">
+          <b>{userName(data, e.subject_id)}</b>
+          <small>{projectName(data, e.project_id)}</small>
+        </span>
+        <time title={when} dateTime={e.created_at} className="event-time">
+          {Number.isFinite(timestamp) ? (
+            <>
+              {clock.format(timestamp)}
+              <small>{day.format(timestamp)}</small>
+            </>
+          ) : (
+            when
+          )}
+        </time>
+        <span className="event-duration">{e.duration_ms.toLocaleString()} ms</span>
+        <span className={'event-status ' + e.outcome}>
+          <Icon name={e.outcome === 'ok' ? 'check' : 'warning'} size={14} />
+          {outcomeLabel(e.outcome)}
+        </span>
+      </summary>
+      <div className="event-detail">
+        <dl>
+          <div>
+            <dt>Recorded</dt>
+            <dd>{when}</dd>
+          </div>
+          <div>
+            <dt>Operation</dt>
+            <dd>
+              <code>{e.operation}</code>
+            </dd>
+          </div>
+          <div>
+            <dt>Duration</dt>
+            <dd>{e.duration_ms.toLocaleString()} ms</dd>
+          </div>
+          <div>
+            <dt>Input / output</dt>
+            <dd>
+              {formatBytes(e.input_bytes)} / {formatBytes(e.output_bytes)}
+            </dd>
+          </div>
+          <div className="event-id">
+            <dt>Event ID</dt>
+            <dd>
+              <code>{e.id}</code>
+            </dd>
+          </div>
+        </dl>
+        {e.records.length > 0 ? (
+          <div className="event-references">
+            <strong>
+              {e.records.length} context reference{e.records.length === 1 ? '' : 's'}
+            </strong>
+            {e.records.map((ref, i) => {
+              const source = data.projects.find((p) => p.id === ref.provider_project_id);
+              const record = data.records.find(
+                (r) => r.id === ref.id && r.project_id === ref.provider_project_id,
+              );
+              return (
+                <div className="event-reference" key={ref.id + ':' + i}>
+                  <div>
+                    <b>
+                      {record?.title || 'Context record'} · v{ref.version}
+                    </b>
+                    <small>
+                      {source?.name ?? 'Project outside this snapshot'}
+                      {ref.provider_project_id !== e.project_id ? ' · cross-project' : ''}
+                    </small>
+                    <code>{ref.id}</code>
+                  </div>
+                  {source && (
+                    <a href={workspaceHref('memory', source.id)}>
+                      View project records <Icon name="arrow" size={14} />
+                    </a>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p>No context references recorded.</p>
+        )}
+      </div>
+    </details>
+  );
+}
 
 export function ActivityTable({
   events,
@@ -33,15 +184,18 @@ export function ActivityTable({
   limit = 200,
   onExpand,
   project = '',
+  initialOutcome = '',
 }: {
   events: Activity[];
   data: Snapshot;
   limit?: number;
   onExpand?: () => void;
   project?: string;
+  initialOutcome?: '' | 'issues';
 }) {
   const [search, setSearch] = useState('');
-  const [outcome, setOutcome] = useState('');
+  const [outcome, setOutcome] = useState<string>(initialOutcome);
+  const [kind, setKind] = useState('');
   const [page, setPage] = useState(0);
   const scoped = useMemo(
     () =>
@@ -53,14 +207,21 @@ export function ActivityTable({
   const term = search.trim().toLowerCase();
   const filtered = scoped.filter(
     (e) =>
-      (!outcome || e.outcome === outcome) &&
+      (!outcome ||
+        (outcome === 'issues'
+          ? e.outcome === 'denied' || e.outcome === 'error'
+          : e.outcome === outcome)) &&
+      (!kind || category(e.operation) === kind) &&
       (!term ||
         [
-          operationLabel(e.operation),
+          label(e.operation),
+          e.id,
           e.operation,
+          e.transport,
           userName(data, e.subject_id),
           projectName(data, e.project_id),
-          clientName(e.client_family),
+          displayClient(e, data),
+          ...e.records.map((r) => r.id),
         ]
           .join(' ')
           .toLowerCase()
@@ -74,16 +235,18 @@ export function ActivityTable({
   const reset = () => {
     setSearch('');
     setOutcome('');
+    setKind('');
     setPage(0);
   };
-
+  const active = Boolean(search || outcome || kind);
   return (
-    <section className="table-panel journey-panel activity-log">
+    <section className="table-panel journey-panel activity-log" aria-label="Activity log">
       <div className="table-title">
         <h2>
-          <Icon name="activity" size={17} /> Activity log
+          <Icon name="activity" size={17} />
+          Activity log
         </h2>
-        <span className="count-chip">
+        <span className="count-chip" aria-live="polite">
           {onExpand
             ? rows.length + ' shown'
             : filtered.length + (filtered.length === 1 ? ' event' : ' events')}
@@ -92,9 +255,9 @@ export function ActivityTable({
       {!onExpand && (
         <>
           <p className="journey-note">
-            {project ? projectName(data, project) : 'All projects'} · Filters cover the loaded
-            activity sample.
-            {data.coverage?.events_truncated && ' Older events may be outside this sample.'}
+            {project ? projectName(data, project) : 'All projects'} · Loaded agent events ·{' '}
+            {clock.resolvedOptions().timeZone}
+            {data.coverage?.events_truncated && '. Older events may be outside this sample.'}
           </p>
           <div className="journey-toolbar">
             <label className="directory-search">
@@ -102,7 +265,7 @@ export function ActivityTable({
               <input
                 type="search"
                 aria-label="Search activity"
-                placeholder="Search operation, person or project"
+                placeholder="Search event, person, client or ID"
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
@@ -110,6 +273,20 @@ export function ActivityTable({
                 }}
               />
             </label>
+            <select
+              aria-label="Activity category"
+              value={kind}
+              onChange={(e) => {
+                setKind(e.target.value);
+                setPage(0);
+              }}
+            >
+              <option value="">All categories</option>
+              <option value="reviews">Reviews &amp; feedback</option>
+              <option value="handoffs">Handoffs</option>
+              <option value="memory">Memory &amp; context</option>
+              <option value="other">Other operations</option>
+            </select>
             <select
               aria-label="Activity outcome"
               value={outcome}
@@ -119,11 +296,12 @@ export function ActivityTable({
               }}
             >
               <option value="">All outcomes</option>
+              <option value="issues">Denied &amp; errors</option>
               <option value="ok">Successful</option>
               <option value="denied">Denied</option>
               <option value="error">Error</option>
             </select>
-            {(search || outcome) && (
+            {active && (
               <button className="secondary" onClick={reset}>
                 Clear filters
               </button>
@@ -131,102 +309,25 @@ export function ActivityTable({
           </div>
         </>
       )}
-      {rows.length > 0 && (
-        <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                {['Time', 'Operation', 'Who / where', 'In / out', 'Duration', 'Outcome'].map(
-                  (x) => (
-                    <th scope="col" key={x}>
-                      {x}
-                    </th>
-                  ),
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((e) => {
-                const session = data.sessions.find((s) => s.id === e.session_id);
-                return (
-                  <tr key={e.id}>
-                    <td>{timeLabel(e.created_at)}</td>
-                    <td>
-                      <b>{operationLabel(e.operation)}</b>
-                      <small>{e.transport.toUpperCase()}</small>
-                      {e.records.length > 0 && (
-                        <details className="references">
-                          <summary>
-                            <Icon name="chevron" size={14} />
-                            {e.records.length} context reference{e.records.length === 1 ? '' : 's'}
-                          </summary>
-                          {e.records.map((r, i) => (
-                            <div key={r.id + ':' + i}>
-                              <b>
-                                {data.records.find((m) => m.id === r.id)?.title ?? 'Context record'}
-                              </b>{' '}
-                              · v{r.version}
-                              <small>
-                                {projectName(data, r.provider_project_id)}
-                                {r.provider_project_id !== e.project_id ? ' · cross-project' : ''}
-                              </small>
-                              <small className="technical-id">{r.id}</small>
-                              <a href={workspaceHref('memory', r.provider_project_id)}>
-                                View project records
-                              </a>
-                            </div>
-                          ))}
-                        </details>
-                      )}
-                    </td>
-                    <td>
-                      <b>{userName(data, e.subject_id)}</b>
-                      <small>
-                        {clientName(
-                          e.client_family === 'unknown'
-                            ? (session?.client_family ?? null)
-                            : e.client_family,
-                        )}{' '}
-                        · {projectName(data, e.project_id)}
-                      </small>
-                    </td>
-                    <td>
-                      {formatBytes(e.input_bytes)} / {formatBytes(e.output_bytes)}
-                    </td>
-                    <td>
-                      <span className="duration">
-                        {e.duration_ms}
-                        <small>ms</small>
-                      </span>
-                    </td>
-                    <td>
-                      <span className={'pill ' + e.outcome}>
-                        <Icon name={e.outcome === 'ok' ? 'check' : 'warning'} size={14} />
-                        {e.outcome === 'ok'
-                          ? 'Successful'
-                          : e.outcome === 'denied'
-                            ? 'Denied'
-                            : 'Error'}
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {!rows.length && (
-        <div className="empty">
+      {rows.length > 0 ? (
+        <>
+          <div className="event-head event-grid" aria-hidden="true">
+            <span>Operation / client</span>
+            <span>Person / project</span>
+            <span>Time</span>
+            <span>Duration</span>
+            <span>Outcome</span>
+          </div>
+          {rows.map((e) => (
+            <EventDetails key={e.id} event={e} data={data} />
+          ))}
+        </>
+      ) : (
+        <div className="empty" role="status">
           <Icon name="activity" size={24} />
           {scoped.length
-            ? 'No events match these filters.'
+            ? 'No matching events in the loaded sample.'
             : 'No activity in the loaded sample for this scope.'}
-          {scoped.length > 0 && (
-            <button className="secondary" onClick={reset}>
-              Clear filters
-            </button>
-          )}
         </div>
       )}
       {!onExpand && pages > 1 && (
@@ -237,7 +338,7 @@ export function ActivityTable({
           </span>
           <button
             className="secondary"
-            disabled={currentPage === 0}
+            disabled={!currentPage}
             onClick={() => setPage(currentPage - 1)}
           >
             Previous

@@ -27,6 +27,9 @@ import './dashboard.css';
 import './console.css';
 import './components.css';
 import './shell-journeys.css';
+import { Notifications } from './NotificationMenu';
+import type { Notice } from './notifications';
+import './notifications.css';
 const GraphExplorer = lazy(() => import('./Graph').then((m) => ({ default: m.GraphExplorer })));
 const Views = () => import('./AdminViews');
 const Overview = lazy(() => Views().then((m) => ({ default: m.OverviewView })));
@@ -54,6 +57,7 @@ const descriptions: Record<View, string> = {
   people: 'Inspect profiles, project memberships and connected clients.',
   credentials: 'Review access requests and manage teammate credentials.',
   activity: 'Review recent operations and their outcomes.',
+  coverage: 'Check knowledge coverage, mapping gaps and upcoming expiry.',
   runs: 'Inspect observed agent runs and reported usage.',
   system: 'Inspect collector status and console boundaries.',
 };
@@ -85,6 +89,9 @@ function App() {
   const [token, setToken] = useState('');
   const [loginError, setLoginError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [logoutError, setLogoutError] = useState(false);
+  const [issuesOnly, setIssuesOnly] = useState(false);
+  const [destination, setDestination] = useState<Notice | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [now, setNow] = useState(Date.now);
   const [{ view: tab, project }, setRoute] = useState(() => readWorkspaceRoute(location.hash));
@@ -99,7 +106,11 @@ function App() {
   }, [tab]);
 
   useEffect(() => {
-    const update = () => setRoute(readWorkspaceRoute(location.hash));
+    const update = () => {
+      const next = readWorkspaceRoute(location.hash);
+      if (next.view !== 'activity' || next.project) setIssuesOnly(false);
+      setRoute(next);
+    };
     addEventListener('hashchange', update);
     return () => removeEventListener('hashchange', update);
   }, []);
@@ -107,6 +118,33 @@ function App() {
     location.hash = workspaceHref(view, scope);
     setRoute({ view, project: scope });
   };
+  // The destination may be a lazy view that has not yet mounted.
+  useEffect(() => {
+    if (!destination || destination.view !== tab) return;
+    const focus = () => {
+      const target = destination.target
+        ? document.getElementById(destination.target)
+        : pageHeading.current;
+      if (!target) return false;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: destination.target ? 'center' : 'start' });
+      setDestination(null);
+      return true;
+    };
+    if (focus() || !mainContent.current) return;
+    const observer = new MutationObserver(() => {
+      if (focus()) observer.disconnect();
+    });
+    observer.observe(mainContent.current, { childList: true, subtree: true });
+    const timeout = window.setTimeout(() => {
+      observer.disconnect();
+      setDestination(null);
+    }, 4000);
+    return () => {
+      observer.disconnect();
+      clearTimeout(timeout);
+    };
+  }, [destination, tab]);
   const query = useQuery<Snapshot>({
     queryKey: ['snapshot'],
     queryFn: async ({ signal }) => {
@@ -150,9 +188,15 @@ function App() {
     }
   };
   const logout = async () => {
-    await fetch('/admin/logout', { method: 'POST' });
-    cache.clear();
-    await query.refetch();
+    setLogoutError(false);
+    try {
+      const response = await fetch('/admin/logout', { method: 'POST' });
+      if (!response.ok && response.status !== 401) throw Error();
+      cache.clear();
+      await query.refetch();
+    } catch {
+      setLogoutError(true);
+    }
   };
   if (!data && query.error && query.error.message !== 'Sign in required')
     return (
@@ -279,6 +323,11 @@ function App() {
             <Icon name="logout" size={14} />
           </button>
         </nav>
+        {logoutError && (
+          <p role="alert" className="notice-warning">
+            Could not sign out. Check your connection and try again.
+          </p>
+        )}
         <header className="page-header">
           <div>
             <h1 ref={pageHeading} tabIndex={-1}>
@@ -286,14 +335,29 @@ function App() {
             </h1>
             <p>{descriptions[tab]}</p>
           </div>
-          <button
-            className="secondary"
-            onClick={() => void query.refetch()}
-            disabled={query.isFetching}
-          >
-            <Icon name="refresh" size={14} />
-            Refresh
-          </button>
+          <div className="header-actions">
+            <Notifications
+              data={data}
+              stale={age > 30 || query.isError}
+              paused={!autoRefresh}
+              onOpen={(item) => {
+                setIssuesOnly(item.view === 'activity');
+                navigate(item.view, '');
+                setDestination(item);
+              }}
+            />
+            <button
+              type="button"
+              className="secondary header-refresh"
+              onClick={() => void query.refetch()}
+              disabled={query.isFetching}
+              aria-label="Refresh dashboard"
+              title="Refresh dashboard"
+            >
+              <Icon name="refresh" size={16} />
+              <span>Refresh</span>
+            </button>
+          </div>
         </header>
         <div className="scope-toolbar">
           {withProject && (
@@ -396,38 +460,58 @@ function App() {
             )}
           </>
         )}
+        {tab === 'activity' && (
+          <ActivityTable
+            key={project + String(issuesOnly)}
+            data={data}
+            project={project}
+            events={events}
+            limit={200}
+            initialOutcome={issuesOnly ? 'issues' : ''}
+          />
+        )}
         <Suspense
           fallback={<div className="loading-panel">Opening {viewLabels[tab].toLowerCase()}…</div>}
         >
           {tab === 'atlas' ? (
             <GraphExplorer key={project} data={data} project={project} />
           ) : tab === 'credentials' ? (
-            <Credentials data={data} project={project} onChanged={() => void query.refetch()} />
+            <Credentials
+              key={project}
+              data={data}
+              project={project}
+              onChanged={() => void query.refetch()}
+            />
           ) : tab === 'memory' ? (
             <ContextRecords key={project} data={data} project={project} />
           ) : tab === 'sync' ? (
             <MemorySync key={project} data={data} project={project} />
           ) : tab === 'projects' ? (
-            <Projects data={data} project={project} onChanged={() => void query.refetch()} />
+            <Projects
+              key={project}
+              data={data}
+              project={project}
+              onChanged={() => void query.refetch()}
+            />
           ) : tab === 'people' ? (
             <People data={data} project={project} />
           ) : tab === 'runs' ? (
-            <LiveRuns data={data} project={project} />
+            <LiveRuns key={project} data={data} project={project} />
           ) : tab === 'system' ? (
             <System data={data} />
           ) : tab === 'overview' ? (
             <Overview data={data} />
-          ) : (
+          ) : tab === 'coverage' ? (
             <Insights data={data} project={project} />
-          )}
+          ) : null}
         </Suspense>
-        {(tab === 'overview' || tab === 'activity') && (
+        {tab === 'overview' && (
           <ActivityTable
             data={data}
-            project={tab === 'overview' ? '' : project}
+            project=""
             events={events}
-            limit={tab === 'overview' ? 6 : 200}
-            onExpand={tab === 'overview' ? () => navigate('activity', '') : undefined}
+            limit={6}
+            onExpand={() => navigate('activity', '')}
           />
         )}
       </main>

@@ -42,9 +42,9 @@
 }
 .access-request {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(10rem, auto) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(14rem, auto);
   gap: 12px 18px;
-  align-items: start;
+  align-items: center;
   padding: 14px 0;
   border-top: 1px solid #dce5de;
 }
@@ -104,7 +104,10 @@
 }
 .access-memberships li {
   display: flex;
-  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  gap: 4px 10px;
   padding: 6px 9px;
   border: 1px solid #cedbd2;
   border-radius: 6px;
@@ -113,9 +116,56 @@
 .access-memberships strong {
   color: #245c48;
 }
-@media (max-width: 760px) {
+.credential-control {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  container: credentials / inline-size;
+}
+.credential-control :is(h2, .credential-scope, .access-panel-heading) {
+  overflow-wrap: anywhere;
+}
+.credential-control .credential-form h2 {
+  scroll-margin-top: 84px;
+}
+.credential-control .credential-form .credential-fields > [role='alert'] {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: #8a471c;
+}
+.credential-control .credential-fields input:read-only:not([type='checkbox']) {
+  background: var(--subtle-surface);
+}
+@container credentials (max-width: 750px) {
+  .access-request {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .access-request-actions {
+    grid-column: 1 / -1;
+  }
+  .credential-control .credential-form-footer {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .credential-control .credential-form-footer :is(p, label, button:last-child:nth-of-type(3)) {
+    grid-column: 1 / -1;
+    max-width: none;
+    margin: 0;
+  }
+}
+@container credentials (max-width: 510px) {
+  .credential-control .credential-fields,
+  .credential-control .credential-form-footer,
   .access-request {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .access-request-actions button {
+    flex: 1;
+  }
+  .credential-control .access-setup-actions button,
+  .credential-control .access-manual-entry button {
+    max-width: 100%;
+    white-space: normal;
   }
 }
 
@@ -127,21 +177,9 @@
   background: #f1f7f2;
 }
 
-.managed-renewal-option label {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
+.credential-control .managed-renewal-option label {
   color: #234c39;
   font-weight: 650;
-  cursor: pointer;
-}
-
-.managed-renewal-option input[type='checkbox'] {
-  width: 18px;
-  height: 18px;
-  flex: 0 0 auto;
-  margin: 2px 0 0;
-  accent-color: #27634a;
 }
 
 .managed-renewal-option p {
@@ -149,4 +187,79 @@
   color: #425c4d;
   font-size: 0.875rem;
   line-height: 1.5;
+}
+
+.credential-control .organization-confirmation {
+  margin-top: 12px;
+  padding: 12px;
+  color: #724711;
+  border: 1px solid #e7d3a5;
+  border-radius: var(--radius-control);
+  background: #fff8e8;
+}
+.credential-control .credential-project-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.credential-project-toolbar > label {
+  flex: 1 1 14rem;
+  max-width: 22rem;
+}
+.credential-project-toolbar > span {
+  color: var(--console-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.credential-project-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: 8px;
+  max-height: 19rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 3px;
+  margin: -3px;
+}
+.credential-control .credential-project-options label {
+  min-height: 44px;
+  padding: 11px 12px;
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius-control);
+  font-weight: 500;
+}
+.credential-project-options label:has(:checked) {
+  border-color: #69977c;
+  background: #edf6ef;
+  color: var(--action);
+}
+.credential-project-options label:has(:disabled) {
+  color: var(--console-muted);
+  background: var(--subtle-surface);
+}
+.credential-project-options label:has(:enabled):hover {
+  border-color: var(--focus);
+}
+.credential-form .credential-scope {
+  margin: 20px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--console-line);
+}
+.credential-form .credential-projects {
+  margin-top: 16px;
+}
+.credential-control .credential-form .credential-form-footer .run-note {
+  margin: 0;
+  padding: 0;
+  color: var(--console-muted);
+  font-size: 13px;
+}
+
+.credential-control .credential-filter-selection {
+  margin: 0 0 12px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }

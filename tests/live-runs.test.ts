@@ -80,5 +80,16 @@ test('missing run counters are unavailable, while measured zero tokens remain ze
     }),
   );
   expect(zero).not.toContain('<strong>Unavailable</strong>');
-  expect(zero.match(/<strong>0<\/strong>/g)).toHaveLength(2);
+  // A separate review metric may also be zero. Verify the labelled counters independently.
+  const metrics = zero
+    .split('<article class="metric">')
+    .slice(1)
+    .map((card) => card.split('</article>')[0]!);
+  for (const label of [
+    'Reported input tokens',
+    'Reported output tokens',
+    'Successful review events',
+  ]) {
+    expect(metrics.find((card) => card.includes(label))).toContain('<strong>0</strong>');
+  }
 });

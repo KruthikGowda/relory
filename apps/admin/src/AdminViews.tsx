@@ -28,7 +28,7 @@ export function ProjectsView({
   );
   return (
     <section className="directory journey-projects">
-      <WorkspaceReviews project={project} onChanged={onChanged} />
+      <WorkspaceReviews key={`reviews-${project}`} project={project} onChanged={onChanged} />
       <HandoffAccessControls key={project} data={data} project={project} />
       <div className="directory-toolbar">
         <div>
@@ -155,9 +155,15 @@ export function PeopleView({ data, project }: { data: Snapshot; project: string 
       try {
         const response = await fetch('/admin/access-requests', { cache: 'no-store' });
         if (!response.ok) throw new Error('Access requests unavailable');
-        const { requests } = (await response.json()) as { requests: { state: string }[] };
+        const { requests } = (await response.json()) as {
+          requests: { state: string; approval_needs_repair?: boolean }[];
+        };
         if (active) {
-          setPending(requests.filter((request) => request.state === 'pending').length);
+          setPending(
+            requests.filter(
+              (request) => request.state === 'pending' || request.approval_needs_repair,
+            ).length,
+          );
           setRequestError(false);
         }
       } catch {
@@ -222,15 +228,24 @@ export function PeopleView({ data, project }: { data: Snapshot; project: string 
         <div>
           <h2>Teammate onboarding</h2>
           <p>
-            Review access requests before issuing credentials. Verify the existing profile first.
+            {pending === null
+              ? requestError
+                ? 'Review organization-wide access requests and profile matches.'
+                : 'Checking organization-wide access requests…'
+              : pending
+                ? `${pending} ${pending === 1 ? 'request needs' : 'requests need'} attention across the organization. Check for an existing profile before approving.`
+                : 'No requests need review across the organization.'}
           </p>
           {requestError && (
             <p role="status">
               Request count unavailable.{' '}
               <button
                 type="button"
-                className="secondary-text-button"
-                onClick={() => setRetry((n) => n + 1)}
+                className="secondary"
+                onClick={() => {
+                  setRequestError(false);
+                  setRetry((n) => n + 1);
+                }}
               >
                 Retry
               </button>
@@ -238,9 +253,7 @@ export function PeopleView({ data, project }: { data: Snapshot; project: string 
           )}
         </div>
         <a className="link-button" href={workspaceHref('credentials', project)}>
-          {pending
-            ? `Review ${pending} workspace ${pending === 1 ? 'request' : 'requests'}`
-            : 'Open access requests'}
+          {pending ? 'Review access requests' : 'Open access requests'}
           <Icon name="arrow" size={15} />
         </a>
       </div>
@@ -368,7 +381,9 @@ export function PeopleView({ data, project }: { data: Snapshot; project: string 
       )}
       <HandoffDrafts />
       <details className="table-panel">
-        <summary>Legacy project credentials and activity ({legacy.length})</summary>
+        <summary>
+          Legacy project credentials and activity ({sessions.length} of {legacy.length})
+        </summary>
         <div className="table-title">
           <label className="checkbox-filter">
             <input

@@ -687,6 +687,7 @@
                   "brief": {
                     "type": "string",
                     "enum": [
+                      "compact",
                       "summary",
                       "impact",
                       "onboarding",

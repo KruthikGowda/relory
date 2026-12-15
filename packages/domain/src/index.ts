@@ -264,7 +264,9 @@ export const searchSchema = z.strictObject({
   as_of: z.iso.datetime({ offset: true }).optional(),
 });
 export const getContextSchema = z.strictObject({
-  brief: z.enum(['summary', 'impact', 'onboarding', 'maintenance', 'architecture']).optional(),
+  brief: z
+    .enum(['compact', 'summary', 'impact', 'onboarding', 'maintenance', 'architecture'])
+    .optional(),
   query: z.string().trim().min(1).max(512),
   paths: z.array(z.string().min(1).max(256)).max(20).default([]),
   kinds: z.array(kinds).max(7).optional(),

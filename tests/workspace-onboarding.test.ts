@@ -262,15 +262,43 @@ test('opted-in GitHub and GitLab projects support immediate memories, independen
       operator.inject({ method: 'POST', url, headers, payload: { project_id: id, decision } });
     const list = (await operator.inject({ method: 'GET', url, headers })).json().projects;
     expect(list).toHaveLength(2);
-    expect(list[0]).toMatchObject({ repository, status: 'overdue' });
+    expect(list[0]).toMatchObject({ repository, status: 'overdue', decided_at: null });
+    expect((await collectAdminSnapshot(f.owner, f.org)).review_counts).toMatchObject({
+      projects: 2,
+      overdue: 1,
+      access: 0,
+    });
+    const history = async () =>
+      (await operator.inject({ method: 'GET', url, headers })).json().projects as {
+        id: string;
+        status: string;
+        decided_at: string | null;
+      }[];
     expect(JSON.stringify(list)).not.toContain(note.title);
     expect((await review(f.foreign, 'approve')).statusCode).toBe(409);
     expect((await review(project, 'approve')).statusCode).toBe(200);
+    const firstDecision = (await history()).find((item) => item.id === project)!.decided_at!;
+    expect(Number.isFinite(Date.parse(firstDecision))).toBe(true);
     expect((await review(project, 'approve')).statusCode).toBe(200);
     expect((await review(project, 'decline')).statusCode).toBe(409);
     expect((await first('ensure_workspace', input)).review_status).toEqual('approved');
     expect((await third('list_projects')).projects).toEqual([]);
     expect((await review(gitlab.project.id, 'decline')).statusCode).toBe(200);
+    const decided = await history();
+    expect(decided).toContainEqual(
+      expect.objectContaining({ id: project, status: 'approved', decided_at: firstDecision }),
+    );
+    expect(decided).toContainEqual(
+      expect.objectContaining({
+        id: gitlab.project.id,
+        status: 'declined',
+        decided_at: expect.any(String),
+      }),
+    );
+    expect((await collectAdminSnapshot(f.owner, f.org)).review_counts).toMatchObject({
+      projects: 0,
+      overdue: 0,
+    });
     expect(
       await first('ensure_workspace', {
         ...input,

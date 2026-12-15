@@ -34,7 +34,9 @@ export function InspectorDetails({ node, data }: { node: GraphItem; data: Snapsh
               : []),
           ]
         : (() => {
-            const session = data.sessions.find((s) => s.id === d.id)!;
+            const session = data.sessions.find((s) => s.id === d.id);
+            if (!session)
+              return [['Session', 'No longer available in this snapshot']] as [string, string][];
             const profile = data.users?.find((u) => u.id === d.subject_id);
             return [
               ['Harness', clientName(session.client_family)],

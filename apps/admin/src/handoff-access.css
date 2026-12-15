@@ -6,9 +6,7 @@
   background: var(--panel-surface);
 }
 .shell .handoff-access-heading,
-.shell .handoff-access-actions,
-.shell .handoff-access-row dl,
-.shell .handoff-access-row form {
+.shell .handoff-access-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -46,17 +44,12 @@
   border: 1px solid var(--console-line);
   border-radius: var(--radius-control);
 }
-.shell .handoff-access-row dl {
-  gap: 8px 24px;
-  align-items: flex-start;
-}
-.shell .handoff-access-row dt {
-  color: var(--console-muted);
-  font-size: 12px;
-}
 .shell .handoff-access-row dd {
   margin: 0;
   overflow-wrap: anywhere;
+  font-family: inherit;
+  font-size: 14px;
+  color: var(--console-ink);
 }
 .shell .handoff-access-row form label {
   display: flex;
@@ -64,7 +57,8 @@
   gap: 4px;
 }
 .shell .handoff-access-row input {
-  max-width: 100px;
+  width: 100%;
+  min-width: 0;
   min-height: 40px;
   border: 1px solid var(--console-line);
   border-radius: var(--radius-control);
@@ -111,16 +105,23 @@
 
 .shell .handoff-access-row dl {
   display: grid;
+  margin: 14px 0;
   grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr));
   gap: 10px 18px;
 }
 
 .shell .handoff-access-row dt {
-  margin-bottom: 3px;
+  margin: 0 0 3px;
+  color: var(--console-muted);
+  font-size: 12px;
   font-weight: 600;
 }
 
 .shell .handoff-access-row form {
+  display: grid;
+  align-items: end;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px 16px;
   margin-top: 12px;
   padding: 12px;
   border-radius: var(--radius-control);
@@ -128,8 +129,21 @@
 }
 
 .shell .handoff-role-hint {
-  flex-basis: 100%;
-  font-size: 12px;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  font-size: 13px;
+}
+
+.shell .handoff-access-row form .handoff-access-actions {
+  grid-column: 1 / -1;
+}
+.shell .handoff-access-row form :is(label, select) {
+  width: 100%;
+  min-width: 0;
+}
+.shell .handoff-access-row form :is(input, select) {
+  font-size: 14px;
+  color: var(--console-ink);
 }
 
 @media (max-width: 650px) {
@@ -142,14 +156,17 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .shell .handoff-access-row form label,
-  .shell .handoff-access-row form input {
-    width: 100%;
-    max-width: none;
-    min-width: 0;
-  }
-
   .shell .handoff-access-row dl {
-    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .shell .handoff-access-row dl > div {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 4.25rem minmax(0, 1fr);
+    gap: 8px;
+    align-items: baseline;
+  }
+  .shell .handoff-access-row dd {
+    font-size: 13px;
   }
 }

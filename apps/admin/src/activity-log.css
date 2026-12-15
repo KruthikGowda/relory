@@ -1,0 +1,290 @@
+.shell main .activity-log,
+.shell main .run-register {
+  container-type: inline-size;
+  min-width: 0;
+}
+.shell .activity-log .journey-toolbar {
+  align-items: center;
+}
+.shell .activity-log .directory-search {
+  min-width: 0;
+}
+.shell .activity-log .directory-search input {
+  width: 100%;
+  min-width: 0;
+}
+.shell .activity-log .journey-note {
+  overflow-wrap: anywhere;
+}
+.shell .activity-log .event-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 90px 82px 108px;
+  gap: 16px;
+  align-items: center;
+  padding: 13px var(--card-padding);
+  font-size: 13px;
+  color: var(--console-ink);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.shell .activity-log .event-head {
+  padding-block: 10px;
+  background: var(--subtle-surface);
+  font-size: 12px;
+  color: var(--console-muted);
+  font-weight: 600;
+  border-top: 1px solid var(--console-line);
+}
+.shell .activity-log .event-head > :first-child {
+  padding-left: 24px;
+}
+.shell .activity-log .event-row {
+  border-top: 1px solid var(--console-line);
+}
+.shell .activity-log .event-row summary {
+  list-style: none;
+  cursor: pointer;
+}
+.shell .activity-log .event-row summary::-webkit-details-marker {
+  display: none;
+}
+.shell .activity-log .event-row summary:hover,
+.shell .activity-log .event-row[open] summary {
+  background: #f5f8f4;
+}
+.shell .activity-log .event-row summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -3px;
+}
+.shell .activity-log .event-row[open] .event-operation > .icon {
+  transform: rotate(90deg);
+}
+.shell .activity-log .event-operation {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.shell .activity-log .event-operation > .icon {
+  flex-shrink: 0;
+  color: var(--console-muted);
+}
+.shell .activity-log .event-row b {
+  font-weight: 600;
+}
+.shell .activity-log .event-row small {
+  display: block;
+  font-size: 12px;
+  color: var(--console-muted);
+  margin-top: 2px;
+}
+.shell .activity-log :is(.event-time, .event-duration) {
+  font-variant-numeric: tabular-nums;
+}
+.shell .activity-log .event-status {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 5px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 8px;
+  color: var(--console-muted);
+  background: var(--subtle-surface);
+}
+.shell .activity-log .event-status.ok {
+  color: #24563d;
+  background: #e5f3e9;
+}
+.shell .activity-log .event-status.denied {
+  color: #805219;
+  background: #fff0d5;
+}
+.shell .activity-log .event-status.error {
+  color: #973e31;
+  background: #fceae6;
+}
+.shell .activity-log .event-detail {
+  background: #f5f8f4;
+  padding: 0 var(--card-padding) 18px calc(var(--card-padding) + 24px);
+  color: var(--console-ink);
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.shell .event-detail dl {
+  font-size: inherit;
+  border-top: 1px solid var(--console-line);
+  padding-top: 14px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 12px 18px;
+  margin: 0;
+}
+.shell .event-detail dt,
+.shell .event-detail p {
+  font-size: 12px;
+  color: var(--console-muted);
+}
+.shell .event-detail dt {
+  margin: 0;
+  text-transform: none;
+}
+.shell .event-detail dd {
+  font-family: inherit;
+  margin: 2px 0 0;
+}
+.shell .event-detail code {
+  font-size: 12px;
+  white-space: normal;
+  color: var(--console-muted);
+}
+.shell .event-detail p {
+  margin: 14px 0 0;
+}
+.shell .event-references {
+  margin-top: 16px;
+}
+.shell .event-reference {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  background: var(--panel-surface);
+  border: 1px solid var(--console-line);
+  border-radius: var(--radius-control);
+  padding: 12px;
+  margin-top: 8px;
+}
+.shell .event-reference a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--action);
+  font-weight: 600;
+}
+.shell main .live-runs {
+  grid-template-columns: minmax(0, 1fr);
+}
+.shell main .live-runs .ownership-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr));
+  overflow-wrap: anywhere;
+  padding-inline: var(--card-padding);
+}
+.shell main .live-runs .table-title h2,
+.shell main .live-runs .run-note {
+  overflow-wrap: anywhere;
+}
+.shell main .live-runs .metric strong {
+  font-size: clamp(20px, 1.65vw, 26px);
+  overflow-wrap: anywhere;
+}
+.shell main .run-register table {
+  white-space: normal;
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+}
+.shell main .run-register th:first-child {
+  width: 24%;
+}
+.shell main .run-register th:nth-child(2) {
+  width: 18%;
+}
+.shell main .run-register td:first-child {
+  color: var(--console-ink);
+}
+.shell main .run-register :is(th, td) {
+  vertical-align: top;
+  white-space: normal;
+}
+.shell main .run-register td .status-pill {
+  white-space: normal;
+}
+@container (max-width: 820px) {
+  .shell .activity-log .event-grid {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 80px 100px;
+    gap: 12px;
+  }
+  .shell .activity-log :is(.event-duration, .event-head span:nth-child(4)) {
+    display: none;
+  }
+}
+@container (max-width: 660px) {
+  .shell .activity-log .event-head {
+    display: none;
+  }
+  .shell .activity-log .event-row summary {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'op status' 'owner time';
+    gap: 8px 12px;
+  }
+  .shell .activity-log .event-operation {
+    grid-area: op;
+  }
+  .shell .activity-log .event-status {
+    grid-area: status;
+    align-self: start;
+    justify-self: end;
+  }
+  .shell .activity-log .event-owner {
+    grid-area: owner;
+    padding-left: 24px;
+  }
+  .shell .activity-log .event-owner b {
+    font-weight: 500;
+  }
+  .shell .activity-log .event-time {
+    grid-area: time;
+    text-align: right;
+    color: var(--console-muted);
+    font-size: 12px;
+  }
+  .shell .activity-log .event-detail {
+    padding-inline: var(--card-padding);
+  }
+  .shell .activity-log .journey-toolbar .directory-search {
+    flex-basis: 100%;
+  }
+  .shell .activity-log .journey-toolbar select {
+    min-width: 0;
+    flex: 1 1 190px;
+  }
+}
+@container (max-width: 970px) {
+  .shell main .run-register table,
+  .shell main .run-register tbody {
+    display: block;
+  }
+  .shell main .run-register thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .shell main .run-register tbody tr {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+    gap: 12px 18px;
+    padding: var(--card-padding);
+    border-top: 1px solid var(--console-line);
+  }
+  .shell main .run-register tbody td {
+    display: block;
+    min-width: 0;
+    border: 0;
+    padding: 0;
+  }
+  .shell main .run-register td:first-child {
+    grid-column: 1/-1;
+  }
+  .shell main .run-register tbody td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--console-muted);
+    margin-bottom: 4px;
+  }
+}

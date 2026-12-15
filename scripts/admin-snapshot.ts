@@ -6,7 +6,9 @@ import { assertSafe } from '../packages/security/src/index.js';
  */
 export async function collectAdminSnapshot(sql: Sql, organization: string) {
   const rows = async (query: string) => (await sql.query(query, [organization])).rows;
-  const organizationRows = await rows('SELECT id,name FROM app.organizations WHERE id=$1');
+  const organizationRows = await rows(
+    'SELECT id,name,EXISTS (SELECT 1 FROM app.project_memory_retention WHERE organization_id=$1) AS retained FROM app.organizations WHERE id=$1',
+  );
   if (!organizationRows.length) throw new Error('Organization not found');
   const projects = await rows(
     'SELECT id,name,share_contracts,share_agent_contracts,share_reusable_context FROM app.projects WHERE organization_id=$1 ORDER BY name,id LIMIT 101',
@@ -73,7 +75,7 @@ export async function collectAdminSnapshot(sql: Sql, organization: string) {
   // Aggregate only currently operator-readable records. Keep all entity hashes,
   // raw paths, feedback, and inferred cross-project labels out of the snapshot.
   const knowledge = await rows(`WITH eligible AS MATERIALIZED (
-      SELECT r.project_id,r.id,r.current_version,r.state,r.kind,r.expires_at,
+      SELECT r.project_id,r.id,r.current_version,r.state,r.kind,least(r.expires_at,v.valid_until) AS expires_at,
         cardinality(v.paths)>0 AS structured
       FROM app.records r JOIN app.record_versions v ON v.record_id=r.id AND v.version=r.current_version
       WHERE r.organization_id=$1 AND app.operator_memory_eligible(r,v)
@@ -97,6 +99,20 @@ export async function collectAdminSnapshot(sql: Sql, organization: string) {
       count(*) FILTER(WHERE e.expires_at<now()+interval '7 days')::int AS expiring
     FROM eligible e LEFT JOIN grouped g ON g.record_id=e.id
     GROUP BY e.project_id ORDER BY e.project_id LIMIT 101`);
+  // Match the active operator queue without returning any onboarding details.
+  const reviews = await rows(`WITH active AS (
+      SELECT r.state,r.username,r.approval FROM app.access_requests r
+      WHERE r.organization_id=$1 AND r.expires_at>clock_timestamp()
+      ORDER BY r.created_at DESC LIMIT 100
+    ) SELECT count(*)::int AS projects,
+      count(*) FILTER (WHERE p.workspace_created_at+interval '720 hours'<=statement_timestamp())::int AS overdue,
+      (SELECT count(*)::int FROM active a WHERE a.state='pending' OR
+        (a.state='approved' AND a.approval->>'subject_id' IS NULL
+         AND lower(a.approval->>'username')=lower(a.username)
+         AND EXISTS (SELECT 1 FROM app.operator_subject_profiles x WHERE x.organization_id=$1
+           AND x.identity_provider='local' AND lower(x.username)=lower(a.username)))) AS access
+    FROM app.projects p WHERE p.organization_id=$1 AND p.workspace_repository IS NOT NULL
+      AND p.workspace_decision IS NULL`);
   const ticketTotals = await rows(`SELECT
     count(*) FILTER (WHERE resolution_seq IS NULL)::int AS open,
     count(*) FILTER (WHERE resolution_seq IS NOT NULL)::int AS resolved,
@@ -123,6 +139,8 @@ export async function collectAdminSnapshot(sql: Sql, organization: string) {
     memory_totals: memoryTotals.slice(0, 100),
     knowledge_coverage: knowledge.slice(0, 100),
     ticket_totals: ticketTotals[0],
+    review_counts: reviews[0],
+    project_memory_retained: organizationRows[0]?.retained === true,
     projects: projects.slice(0, 100),
     records: records.slice(0, 400),
     dependencies: dependencies.slice(0, 500),

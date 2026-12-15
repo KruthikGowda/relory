@@ -21,3 +21,9 @@ A new project-linked handoff can create a temporary reader grant for its actual 
 The server defines tool actions, stores inbox state and generates notification wording. Installed hooks call the server at lifecycle events. The prompt and completion callbacks are advisory during an outage. Local source-protection hooks still enforce publication controls. Reconnect a client when it has cached an earlier tool schema.
 
 See the [REST contract](../contracts/openapi.json) and [setup guide](SETUP.md) for running and connecting to the service.
+
+## Operator review metadata
+
+The authenticated console reads pending counts from `GET /admin/snapshot`. The optional `review_counts` field contains the number of active access requests needing a decision or repair, pending projects (including overdue projects), and the overdue subset. Counts cover the workspace. Requests use the same latest 100 unexpired entries as the onboarding queue. This projection contains no pairing codes, request content or identity information.
+
+`GET /admin/workspace-reviews` includes a nullable `decided_at` timestamp for each registered repository. The timestamp records the initial operator decision and stays unchanged on retry. Older servers may omit the field. The database service account is never presented as a human reviewer. Project decision history and agent activity have different sources.

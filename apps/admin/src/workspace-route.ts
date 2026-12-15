@@ -3,7 +3,7 @@ export const destinations = [
   { id: 'projects', label: 'Projects', icon: 'project', views: ['projects'] },
   { id: 'memory', label: 'Context', icon: 'memory', views: ['memory', 'atlas', 'sync'] },
   { id: 'people', label: 'Access', icon: 'users', views: ['people', 'credentials'] },
-  { id: 'activity', label: 'Activity', icon: 'activity', views: ['activity', 'runs'] },
+  { id: 'activity', label: 'Activity', icon: 'activity', views: ['activity', 'runs', 'coverage'] },
   { id: 'system', label: 'System', icon: 'system', views: ['system'] },
 ] as const;
 
@@ -19,6 +19,7 @@ export const viewLabels: Record<View, string> = {
   credentials: 'Credentials',
   activity: 'Events',
   runs: 'Agent runs',
+  coverage: 'Coverage & gaps',
   system: 'System',
 };
 

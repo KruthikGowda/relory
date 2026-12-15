@@ -1,3 +1,4 @@
+import { buildCompactMemory } from './knowledge-compact.js';
 import { retrieveKnowledge } from './knowledge-retrieval.js';
 import { contextGraph } from './context-graph.js';
 import { ExplorationControl } from './exploration-control.js';
@@ -1219,10 +1220,49 @@ export class ContextService {
         pack.truncated = true;
         continue;
       }
-      previews.push(preview);
       const complete = { ...preview, content: record.content, content_complete: true };
       delete (complete as Row).summary;
       completeRecords.push(complete);
+      // Never let a partial contract look complete. Keep the provenance on the original
+      // preview and spend the remaining native budget on exact re-read pointers.
+      if (record.kind !== 'handoff' && size([complete]) > input.max_bytes) {
+        const compact = buildCompactMemory(
+          [
+            {
+              id: String(record.id),
+              version: Number(record.version),
+              project_id: String(record.provider_project_id),
+              kind: String(record.kind),
+              title: String(record.title),
+              content: String(record.content),
+              state: String(record.state),
+              paths: record.paths as string[],
+              created_at: String(record.created_at),
+              expires_at: String(record.expires_at),
+              evidence_status: String(record.evidence_status),
+            },
+          ],
+          1400,
+        ).groups[0];
+        const pointer = {
+          ...preview,
+          summary: compact?.text ?? '',
+          content_complete: false,
+          ...(compact?.files ? { paths: compact.files } : {}),
+          ...(compact?.symbols ? { symbols: compact.symbols } : {}),
+          ...(compact?.tickets ? { tickets: compact.tickets } : {}),
+          verify: 'Read the cited version with read_context and check local code before use.',
+        };
+        previews.push(
+          size([pointer]) <= input.max_bytes
+            ? pointer
+            : {
+                ...preview,
+                summary: 'Read this version with read_context.',
+                content_complete: false,
+              },
+        );
+      } else previews.push(preview);
     }
     // A large preview must not crowd out a complete small decision. Preserve
     // relevance order within each class and keep the same data budget.

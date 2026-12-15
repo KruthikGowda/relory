@@ -82,7 +82,9 @@ export default function Insights({ data, project }: { data: Snapshot; project: s
               {project
                 ? 'Authorized memory signals for ' + projectName(data, project) + '.'
                 : 'Authorized memory signals across the loaded project scope.'}{' '}
-              Links are inferred navigation hints; mapped includes inferred paths in legacy content.
+              Links and legacy file paths are inferred.{' '}
+              {data.project_memory_retained &&
+                'Project memories stay until replaced or removed. Handoffs and explicit validity windows still expire.'}
             </p>
           </div>
           <span className="coverage-scope">

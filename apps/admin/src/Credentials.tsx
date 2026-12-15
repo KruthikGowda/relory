@@ -65,6 +65,7 @@ export default function Credentials({
     [notice, setNotice] = useState(''),
     [scope, setScope] = useState<'' | 'selected' | 'organization'>('selected'),
     [organizationConfirmed, setOrganizationConfirmed] = useState(false),
+    [projectFilter, setProjectFilter] = useState(''),
     [selectedProjects, setSelectedProjects] = useState<string[]>(project ? [project] : []),
     [endpoint, setEndpoint] = useState(''),
     [loading, setLoading] = useState(true);
@@ -98,6 +99,10 @@ export default function Credentials({
   const remaining = requests.filter(
     (request) => request.state === 'pending' || request.approval_needs_repair,
   );
+  const filter = data.projects.length > 6 ? projectFilter.trim().toLowerCase() : '';
+  const projectOptions = filter
+    ? data.projects.filter((item) => projectName(data, item.id).toLowerCase().includes(filter))
+    : data.projects;
   const validSelection =
     person === 'new'
       ? !usernameTaken &&
@@ -158,6 +163,7 @@ export default function Credentials({
     setScope('');
     setOrganizationConfirmed(false);
     setSelectedProjects([]);
+    setProjectFilter('');
   };
   const load = async () => {
     setLoading(true);
@@ -501,6 +507,7 @@ export default function Credentials({
               setScope('selected');
               setOrganizationConfirmed(false);
               setSelectedProjects(project ? [project] : []);
+              setProjectFilter('');
               setManualOpen(true);
             }}
           >
@@ -539,6 +546,7 @@ export default function Credentials({
                   value={person}
                   onChange={(e) => {
                     setPerson(e.target.value);
+                    setProjectFilter('');
                     setOrganizationConfirmed(false);
                     setScope('selected');
                   }}
@@ -570,12 +578,12 @@ export default function Credentials({
                     onChange={(e) => setDisplayName(e.target.value)}
                     maxLength={80}
                     autoComplete="name"
-                    placeholder="e.g. Robin Wakhare"
+                    placeholder="e.g. Robin Lee"
                   />
                 </label>
               )}
               {person === 'new' && (
-                <label className="credential-username">
+                <label>
                   Username (no email)
                   <input
                     required
@@ -639,7 +647,7 @@ export default function Credentials({
                   type="number"
                   min={1}
                   max={30}
-                  value={days}
+                  value={days || ''}
                   onChange={(e) => setDays(Number(e.target.value))}
                 />
                 <span className="credential-field-help" id="credential-expiry-help">
@@ -672,6 +680,7 @@ export default function Credentials({
                     aria-labelledby="credential-scope-label"
                     value={scope}
                     onChange={(e) => {
+                      setProjectFilter('');
                       setScope(
                         e.target.value === 'selected'
                           ? 'selected'
@@ -688,37 +697,74 @@ export default function Credentials({
                   </select>
                 </label>
                 {review && scope === 'organization' && (
-                  <label>
+                  <label className="organization-confirmation">
                     <input
                       type="checkbox"
                       checked={organizationConfirmed}
                       onChange={(event) => setOrganizationConfirmed(event.target.checked)}
                     />
-                    I confirm access to all current and future projects
+                    <span>I confirm access to all current and future projects</span>
                   </label>
                 )}
                 {scope === 'selected' && (
                   <fieldset className="credential-projects">
                     <legend>Choose up to 12 projects</legend>
-                    {data.projects.map((p) => (
-                      <label key={p.id}>
-                        <input
-                          type="checkbox"
-                          checked={selectedProjects.includes(p.id)}
-                          disabled={
-                            selectedProjects.length === 12 && !selectedProjects.includes(p.id)
-                          }
-                          onChange={(event) =>
-                            setSelectedProjects(
-                              event.target.checked
-                                ? [...selectedProjects, p.id]
-                                : selectedProjects.filter((id) => id !== p.id),
-                            )
-                          }
-                        />
-                        {projectName(data, p.id)}
-                      </label>
-                    ))}
+                    <div className="credential-project-toolbar">
+                      {data.projects.length > 6 && (
+                        <label>
+                          <span className="sr-only">Filter projects by name</span>
+                          <input
+                            type="search"
+                            value={projectFilter}
+                            placeholder="Filter projects by name"
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter') event.preventDefault();
+                            }}
+                            onChange={(e) => setProjectFilter(e.target.value)}
+                          />
+                        </label>
+                      )}
+                      <span role="status">{selectedProjects.length} of 12 selected</span>
+                    </div>
+                    {filter && selectedProjects.length > 0 && (
+                      <p className="credential-filter-selection">
+                        Selected projects include{' '}
+                        {selectedProjects.map((id) => projectName(data, id)).join(', ')}.
+                      </p>
+                    )}
+                    <div className="credential-project-options">
+                      {projectOptions.map((p) => (
+                        <label key={p.id}>
+                          <input
+                            type="checkbox"
+                            checked={selectedProjects.includes(p.id)}
+                            disabled={
+                              selectedProjects.length === 12 && !selectedProjects.includes(p.id)
+                            }
+                            onChange={(event) =>
+                              setSelectedProjects(
+                                event.target.checked
+                                  ? [...selectedProjects, p.id]
+                                  : selectedProjects.filter((id) => id !== p.id),
+                              )
+                            }
+                          />
+                          <span>{projectName(data, p.id)}</span>
+                        </label>
+                      ))}
+                    </div>
+                    {data.projects.length > 0 && !projectOptions.length && (
+                      <p role="status">
+                        No projects match this filter.{' '}
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() => setProjectFilter('')}
+                        >
+                          Clear filter
+                        </button>
+                      </p>
+                    )}
                     {!data.projects.length && <p>No projects are available in the snapshot.</p>}
                   </fieldset>
                 )}
@@ -751,14 +797,21 @@ export default function Credentials({
                 {person !== 'new'
                   ? 'Existing memberships and roles are preserved.'
                   : scope === 'organization'
-                    ? 'This grants access to every current project and enrolls the person into future projects.'
-                    : 'Selected projects only.'}
+                    ? 'This grants access to all current projects and automatically includes future projects.'
+                    : scope === 'selected'
+                      ? selectedProjects.length
+                        ? 'Only the selected projects will be included.'
+                        : 'Select at least one project to continue.'
+                      : 'Choose project access to continue.'}
               </p>
               {review && (
                 <label>
                   Verification code from your teammate
                   <input
                     required
+                    autoComplete="off"
+                    spellCheck={false}
+                    autoCapitalize="characters"
                     value={pairingCode}
                     onChange={(e) => setPairingCode(e.target.value)}
                     maxLength={10}

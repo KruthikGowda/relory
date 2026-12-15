@@ -209,7 +209,7 @@ export function ExplorationControls({ data, project }: { data: Snapshot; project
                 max={30}
                 step={1}
                 required
-                value={minutes}
+                value={minutes || ''}
                 onChange={(e) => setMinutes(Number(e.target.value))}
                 disabled={busy}
               />
@@ -221,7 +221,7 @@ export function ExplorationControls({ data, project }: { data: Snapshot; project
                 disabled={busy || !target}
                 onChange={(e) => setConfirmed(e.target.checked)}
               />{' '}
-              I have confirmed the member, destination and need for access.
+              <span>I have confirmed the member, destination and need for access.</span>
             </label>
             <button type="submit" disabled={busy || !eligible || !target || !confirmed}>
               Set exception

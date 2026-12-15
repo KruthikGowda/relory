@@ -164,7 +164,7 @@ test('oversized decisions remain indexed without truncated content or a larger n
         kind: 'decision',
         title: 'Oversized delivery fixture',
         content,
-        paths: [],
+        paths: ['src/large.ts'],
         reusable: false,
       }),
     );
@@ -181,6 +181,9 @@ test('oversized decisions remain indexed without truncated content or a larger n
     );
     const text = (hook.hookSpecificOutput as { additionalContext: string }).additionalContext;
     expect(text).toContain(record.id);
+    expect(text).toContain('src/large.ts');
+    expect(text).toContain('read_context');
+    expect(text).toContain('"content_complete":false');
     expect(text).not.toContain('"content_complete":true');
     expect(text).not.toContain('"content":');
     expect(Buffer.byteLength(text)).toBeLessThanOrEqual(2400);

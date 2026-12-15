@@ -77,6 +77,20 @@ test('direct retrieval expands an indexed chain beyond lexical matches and drops
       restricted: true,
     });
     const foreign = await t.publish('Other renderer', 'WIDGET-812 elsewhere.', {}, t.other);
+    const compact = await t.brief('compact', 'Cobalt');
+    const digest = compact.related_context.knowledge_brief;
+    expect(digest.mode).toBe('compact');
+    expect(digest.coverage.included).toBe(4);
+    for (const id of [a, b, c, d]) expect(JSON.stringify(digest.groups)).toContain(id);
+    for (const id of [secret, foreign]) expect(JSON.stringify(compact)).not.toContain(id);
+    expect(digest.groups[0].files).toContain('src/card/view.tsx');
+    const citation = digest.groups[0].citations[0];
+    const original = await t.call(t.reader, 'read_context', {
+      id: citation.record_id,
+      version: citation.version,
+    });
+    expect(original.json().content).toBe('Breaking removal in WIDGET-812.');
+    for (const budget of [512, 1000, 2500]) await t.brief('compact', 'Cobalt', t.reader, budget);
     const got = await t.brief('impact', 'Cobalt');
     const text = JSON.stringify(got);
     for (const id of [a, b, c, d]) expect(text.includes(id)).toBe(true);

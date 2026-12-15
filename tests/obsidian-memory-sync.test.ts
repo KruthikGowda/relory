@@ -362,3 +362,111 @@ test('removing a generated cache file refreshes it by exact ID without touching 
     await f.done();
   }
 });
+
+const retained = { ...body, expires_at: '9999-12-31T00:00:00Z' };
+
+test('retained notes show no scheduled expiry while real validity still governs access', () => {
+  for (const expires_at of [retained.expires_at, '9999-12-31T00:00:00.000+00:00']) {
+    const note = renderReloryRecord(candidate, project, { ...retained, expires_at }, now);
+    expect(note?.markdown).toContain('No scheduled expiry');
+    expect(note?.markdown).not.toContain('9999');
+    expect(note?.expires).toBe(Date.parse(retained.expires_at));
+  }
+  const valid_until = new Date(now + 60_000).toISOString();
+  const limited = { ...retained, valid_until };
+  const note = renderReloryRecord(candidate, project, limited, now);
+  expect(note?.markdown).toContain('Expires ' + valid_until);
+  expect(note?.expires).toBe(now + 60_000);
+  expect(renderReloryRecord(candidate, project, limited, now + 60_000)).toBeUndefined();
+  expect(renderReloryRecord(candidate, project, body, now)?.markdown).toContain(
+    'Expires ' + body.expires_at,
+  );
+  expect(
+    renderReloryRecord(candidate, project, { ...retained, state: 'revoked' }, now),
+  ).toBeUndefined();
+});
+
+test.each([true, false])(
+  'old notes revalidate once without a version bump, inventory available %s',
+  async (available) => {
+    const f = await fixture();
+    try {
+      await projectCache(f.vault, f.state, [project], [candidate], async () => body, now);
+      await writeFile(f.edit, 'Local correction', { mode: 0o600 });
+      // Receipts written before retention changed have no projection format.
+      await writeFile(
+        f.state,
+        JSON.stringify([
+          { ...candidate, title: body.title, checked: now, expires: Date.parse(body.expires_at) },
+        ]),
+      );
+      const inventory = available ? [candidate] : undefined;
+      let reads = 0;
+      const read = async () => {
+        reads++;
+        return retained;
+      };
+      const updated = await projectCache(f.vault, f.state, [project], inventory, read, now + 1);
+      expect(updated).toMatchObject({ imported: 1, remaining: 0, interrupted: false });
+      expect(await readFile(f.imported, 'utf8')).toContain('No scheduled expiry');
+      await projectCache(f.vault, f.state, [project], inventory, read, now + 2);
+      expect(reads).toBe(1);
+      await projectCache(f.vault, f.state, [project], [], read, now + 3);
+      expect(reads).toBe(1);
+      await expect(readFile(f.imported)).rejects.toHaveProperty('code', 'ENOENT');
+      expect(await readFile(f.edit, 'utf8')).toBe('Local correction');
+    } finally {
+      await f.done();
+    }
+  },
+);
+
+test('old deadlines are not extended offline and expired notes can be authorized again by exact ID', async () => {
+  const f = await fixture();
+  try {
+    const deadline = now + 1000;
+    const old = { ...body, expires_at: new Date(deadline).toISOString() };
+    await projectCache(f.vault, f.state, [project], [candidate], async () => old, now);
+    await writeFile(
+      f.state,
+      JSON.stringify([{ ...candidate, title: body.title, checked: now, expires: deadline }]),
+    );
+    const failed = await projectCache(
+      f.vault,
+      f.state,
+      [project],
+      undefined,
+      async () => {
+        throw Error('offline');
+      },
+      now + 1,
+    );
+    expect(failed.interrupted).toBe(true);
+    expect(await readFile(f.imported, 'utf8')).toContain('Expires ' + old.expires_at);
+    const fresh = await projectCache(
+      f.vault,
+      f.state,
+      [project],
+      undefined,
+      async (item) => {
+        expect(item).toEqual(candidate);
+        await expect(readFile(f.imported)).rejects.toHaveProperty('code', 'ENOENT');
+        return retained;
+      },
+      deadline,
+    );
+    expect(fresh.imported).toBe(1);
+    const stale = await projectCache(
+      f.vault,
+      f.state,
+      undefined,
+      undefined,
+      async () => retained,
+      deadline + 3_600_000,
+    );
+    expect(stale.imported).toBe(0);
+    await expect(readFile(f.imported)).rejects.toHaveProperty('code', 'ENOENT');
+  } finally {
+    await f.done();
+  }
+});

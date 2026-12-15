@@ -32,7 +32,7 @@ const loadManaged = (endpoints: readonly string[]) =>
   loadNativeConnection(endpoints, undefined, 'com.relory.managed.v1');
 const providers = ['claude', 'codex', 'gemini', 'pi', 'opencode'];
 const managedGuidance =
-  'For a new project or change, use get_context with brief onboarding or impact and max_bytes 12000. Check cited versions. Use feedback_context only for outcomes actually observed. ' +
+  'For missing context use get_context with brief compact. Check cited versions with read_context and the local checkout. Capture only new verified facts. Use feedback_context only for observed outcomes. ' +
   'Use propose_context for durable decisions, conventions and contracts in an explicitly selected authorized project. ' +
   'Submit only concise, screened facts you can share in that project. Keep reusable false, omit secrets, personal data, ' +
   'transcripts and unverified source material. Reuse the same idempotency_key on retry. ' +
