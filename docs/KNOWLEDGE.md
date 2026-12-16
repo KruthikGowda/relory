@@ -35,7 +35,28 @@ An approved workspace can add up to eight matching filenames to a new project-on
 
 The matcher reads committed Git objects locally. It checks exact paths, unique filename suffixes, TypeScript and JavaScript declarations and numbered architecture decisions. It skips symlinks, untracked files, generated folders, sensitive paths and ambiguous names. It never fetches code from a peer, executes a build or sends the file inventory to Relory.
 
-### Shared service coverage
+### Automatic project discovery and refresh
+
+Run the marker worker under a supervisor on the pilot host. Place a JSON file with mode `0600` inside a dedicated `0700` directory. Use the existing operator database configuration. This example permits anonymous public GitHub reads and the host's existing macOS Keychain read access within one GitLab group, including subgroups.
+
+```json
+{
+  "organization": "11111111-1111-4111-8111-111111111111",
+  "providers": [
+    { "scope": "github.com", "access": "public" },
+    { "scope": "gitlab.com/example", "access": "osxkeychain" }
+  ]
+}
+```
+
+Preview with `node --import tsx scripts/repository-marker-worker.ts /private/registry.json --preview`. The preview fetches temporary copies and reports aggregate counts without changing the graph. Use `--watch` to run continuously. The host needs Git at `/usr/bin/git`. Keep private provider access limited to explicitly trusted namespaces whose repository-derived associations may be used within registered workspaces. A host-wide credential rule is rejected. Registration never grants Git access.
+
+- Every 15 seconds the worker discovers confirmed repositories in its organization. Provisional projects qualify immediately. Declined projects and projects awaiting recovery are excluded. For projects created before repository registration, an optional `legacy` array supplies reviewed `project`, `repository`, `since` and optional `rules` values. A project name alone cannot identify its upstream.
+- The worker checks the provider's default branch every five minutes. It fetches one shallow snapshot when the commit changes, verifies the remote and revision, and retries eligible versions from registration onward. Existing hash markers are additive. A branch change does not rewrite historical evidence.
+- Each private copy contains Git objects only. No working files are checked out. The worker disables redirects, user Git configuration, hooks, submodules, interactive prompts and non-HTTPS transports. GitHub public mode sends no credentials. The macOS helper can only read existing credentials. The worker limits concurrent fetches to two, rejects snapshots over 256 MiB and reserves disk headroom.
+- A failed provider check discards the unavailable copy and retries after 15 seconds with backoff up to five minutes. Other projects and normal captures continue. An unavailable private repository can still receive markers from a consented local capture. Removing a project or declining it retires its cache on the next discovery pass. Stop the worker to pause checks. Restarting cleans up abandoned caches and rechecks eligible versions without duplicating links.
+
+### Manually maintained checkouts
 
 For raw API publishers and older clients, run one operator worker per deployment with an owner-only JSON array in a private directory. Each entry binds an organization and project UUID to an absolute checkout root, a canonical credential-free repository identifier, a local remote-tracking ref and an ISO start time. Review the remote for legacy projects without a registered repository. The worker never uses the repository path supplied in a memory.
 
