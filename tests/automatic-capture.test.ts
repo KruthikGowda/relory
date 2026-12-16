@@ -695,3 +695,74 @@ test('a consented native capture retains its answer and adds project-bound Git e
   );
   expect(saved.rows).toEqual([{ content: text, paths: ['src/receipt.ts'] }]);
 });
+
+test('confirmed native workspace changes share export markers without implementation bodies or documents', async () => {
+  const t = await begin('claude');
+  const cwd = await realpath(await mkdtemp(join(dir, 'checkout-')));
+  const git = async (...args: string[]) =>
+    promisify(execFile)(
+      'git',
+      [
+        '-c',
+        'user.name=Fixture',
+        '-c',
+        'user.email=fixture@example.invalid',
+        '-c',
+        'core.hooksPath=/dev/null',
+        ...args,
+      ],
+      { cwd },
+    );
+  await git('init', '-q');
+  await git('remote', 'add', 'origin', 'https://github.com/example/ledger.git');
+  await mkdir(join(cwd, 'src'));
+  await writeFile(
+    join(cwd, 'src', 'receipt.ts'),
+    'export function calculateLedgerReceipt(){return 123;}',
+  );
+  await git('add', '.');
+  await git('commit', '-qm', 'fixture');
+  const native = { ...t.native, cwd };
+  const repository = 'github.com/example/ledger';
+  await workspaceConsent(
+    repository,
+    workspaceConsentIdentity(t.connection.url, t.connection.token),
+    { prompt: async () => true },
+  );
+  await rememberNativeTask(
+    t.connection,
+    native,
+    t.id,
+    t.options.directory,
+    'Review the ledger.',
+    true,
+    false,
+    [],
+    undefined,
+    a.projectId,
+    repository,
+  );
+  await writeFile(
+    join(cwd, 'src', 'panel.jsx'),
+    'export function TransferPanel(){return "fixture-implementation-only";}',
+  );
+  await mkdir(join(cwd, 'docs'));
+  await writeFile(join(cwd, 'docs', 'decision.md'), 'fixture-document-only');
+  const text = 'Update the local panel layout.';
+  await git('remote', 'set-url', 'origin', 'https://github.com/example/different.git');
+  const before = vi.mocked(fetch).mock.calls.length;
+  expect(await finishAutomaticCapture(t.connection, native, text, t.options)).toEqual({});
+  expect(vi.mocked(fetch).mock.calls.length).toBe(before);
+  await git('remote', 'set-url', 'origin', 'https://github.com/example/ledger.git');
+  expect(await finishAutomaticCapture(t.connection, native, text, t.options)).toEqual({});
+  const saved = await f.owner.query(
+    'SELECT content,paths FROM app.record_versions WHERE organization_id=$1 AND content LIKE $2',
+    [f.org, text + '%'],
+  );
+  expect(saved.rows).toHaveLength(1);
+  expect(saved.rows[0]?.paths).toEqual(['src/panel.jsx']);
+  expect(saved.rows[0]?.content).toContain('TransferPanel');
+  expect(JSON.stringify(saved.rows)).not.toMatch(
+    /fixture-implementation-only|fixture-document-only/,
+  );
+});

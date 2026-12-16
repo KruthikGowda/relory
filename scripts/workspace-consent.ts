@@ -62,7 +62,7 @@ const exec = promisify(execFile);
 const dialog = ` +
   JSON.stringify(`on run argv
   set repository to item 1 of argv
-  set messageText to "Allow Relory to add or join " & repository & "?" & return & return & "Operators can read eligible project memory. Authorized teammates can read and contribute within their permissions. Project-linked deliveries can give recipients temporary read access immediately. Operator review can happen later. You can decline and keep using handoffs."
+  set messageText to "Allow Relory to add or join " & repository & "?" & return & return & "Relory will automatically share screened project memories, changed export names, type contracts and relative file paths. Git credentials stay on this Mac. Operators can read eligible project memory. Authorized teammates can read and contribute within their permissions. Project-linked deliveries can give recipients temporary read access immediately. Operator review can happen later. You can decline and keep using handoffs."
   set answer to display dialog messageText with title "Relory workspace consent" buttons {"No", "Yes"} default button "No" giving up after 120
   if gave up of answer then return "timeout"
   return button returned of answer

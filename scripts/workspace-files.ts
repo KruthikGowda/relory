@@ -10,7 +10,7 @@ export type WorkspaceBaseline = {
   root_hash: string;
   revision: string;
   modified: Record<string, string>;
-  declaration_hashes?: Record<string, string[]>;
+  declaration_hashes?: Record<string, string[]> | undefined;
   failed?: boolean | undefined;
 };
 const sourcePath = (path: string) =>
@@ -34,7 +34,7 @@ export async function git(cwd: string, args: string[]) {
     )
   ).stdout;
 }
-export async function files(cwd: string, revision = '') {
+export async function files(cwd: string, revision = '', local = false) {
   const [dirty, untracked, committed] = await Promise.all([
     git(cwd, ['diff', '--no-ext-diff', '--no-textconv', '--name-only', '-z', 'HEAD', '--']).catch(
       () => git(cwd, ['diff', '--no-ext-diff', '--name-only', '-z', '--']),
@@ -54,7 +54,12 @@ export async function files(cwd: string, revision = '') {
       : Promise.resolve(''),
   ]);
   const paths = [
-    ...new Set([dirty, untracked, committed].join('\0').split('\0').filter(sourcePath)),
+    ...new Set(
+      [dirty, untracked, committed]
+        .join('\0')
+        .split('\0')
+        .filter(local ? localPath : sourcePath),
+    ),
   ].sort();
   if (paths.length > 128) throw Error('Workspace capture capacity exceeded');
   return paths;
@@ -103,26 +108,63 @@ export async function source(cwd: string, path: string) {
     await file.close();
   }
 }
-/** Read-only baseline. Private hashes only; no source, transcript or reasoning is cached. */
-function exportedDeclarations(text: string): string[] {
-  const file = ts.createSourceFile(
-    'workspace.ts',
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
+// Inspect only supported files that changed during the consented turn. A
+// declaration fingerprint stays local and is never sent in a proposal.
+const localPath = (path: string) =>
+  /^(?:[A-Za-z0-9_@-][A-Za-z0-9_@.-]*\/){0,16}[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:[jt]sx?|[mc]js|py|go|java|rs|kt|swift|vue|rb|scala|cs|cpp|c|h|php|sql|tf|dart|svelte|css|scss)$/.test(
+    path,
+  ) &&
+  path.length <= 256 &&
+  !path.includes('..') &&
+  !/(?:^|[/._-])(?:node_modules|generated|__generated__|dist|build|coverage|target|out|vendor|private|credentials?|secrets?|tokens?|passwords?|env|keys?|keychain|min|bundle)(?:[/._-]|$)/i.test(
+    path,
   );
-  if ((file as ts.SourceFile & { parseDiagnostics: unknown[] }).parseDiagnostics.length) return [];
-  return file.statements.flatMap((statement) => {
+type LocalExport = { fingerprint: string; symbol: string; signature?: string };
+function exportedDeclarations(path: string, text: string): LocalExport[] {
+  if (!/\.(?:[jt]sx?|[mc]js)$/.test(path)) return [];
+  const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
+  if ((file as ts.SourceFile & { parseDiagnostics?: unknown[] }).parseDiagnostics?.length)
+    return [];
+  const items: LocalExport[] = [];
+  function add(name: ts.Node | undefined, node: ts.Node, signature = false) {
+    if (!name || !ts.isIdentifier(name) || !/^[A-Za-z_][\w]{1,95}$/.test(name.text)) return;
+    const d = node.getText(file);
+    const item: LocalExport = { fingerprint: canonicalHash({ d }), symbol: name.text };
+    // Retain the existing screened type-contract route. Function bodies,
+    // initializers, default values and JSDoc are never serialized as markers.
+    if (signature && Buffer.byteLength(d) <= 4000 && !/\/\*|\/\//.test(d)) item.signature = d;
+    items.push(item);
+  }
+  for (const node of file.statements) {
     if (
-      !(ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement)) ||
-      !ts.canHaveModifiers(statement) ||
-      !ts.getModifiers(statement)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
+      !ts.canHaveModifiers(node) ||
+      !ts.getModifiers(node)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
     )
-      return [];
-    const content = statement.getText(file);
-    return Buffer.byteLength(content) <= 4000 && !/\/\*|\/\//.test(content) ? [content] : [];
-  });
+      continue;
+    if (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node))
+      add(node.name, node, true);
+    else if (
+      ts.isFunctionDeclaration(node) ||
+      ts.isClassDeclaration(node) ||
+      ts.isEnumDeclaration(node)
+    )
+      add(node.name, node);
+    else if (ts.isVariableStatement(node)) {
+      for (const d of node.declarationList.declarations) {
+        const v = d.initializer;
+        if (
+          v &&
+          (ts.isArrowFunction(v) ||
+            ts.isFunctionExpression(v) ||
+            ts.isClassExpression(v) ||
+            (ts.isCallExpression(v) && ts.isIdentifier(d.name) && /^[A-Z]/.test(d.name.text)))
+        )
+          add(d.name, d);
+      }
+    }
+    if (items.length >= 64) break;
+  }
+  return items.slice(0, 64);
 }
 
 export async function workspaceBaseline(
@@ -136,13 +178,18 @@ export async function workspaceBaseline(
     if (revision && !/^[0-9a-f]{40,64}$/.test(revision)) throw Error('Invalid workspace revision');
     const modified: Record<string, string> = {};
     const declaration_hashes: Record<string, string[]> = {};
-    for (const path of await files(cwd)) {
-      if (declarationsOnly && !/\.tsx?$/.test(path)) continue;
+    let remaining = 96;
+    for (const path of await files(cwd, '', declarationsOnly)) {
       const text = await source(cwd, path);
       const key = canonicalHash({ path });
       modified[key] = canonicalHash({ text: text ?? null });
-      if (declarationsOnly)
-        declaration_hashes[key] = exportedDeclarations(text ?? '').map((d) => canonicalHash({ d }));
+      if (declarationsOnly) {
+        const exported = exportedDeclarations(path, text ?? '');
+        if (exported.length <= remaining && Object.keys(declaration_hashes).length < 64) {
+          declaration_hashes[key] = exported.map((d) => d.fingerprint);
+          remaining -= exported.length;
+        }
+      }
     }
     return {
       root_hash: canonicalHash({ root: await realpath(cwd) }),
@@ -165,14 +212,26 @@ export async function workspaceBaseline(
   }
 }
 /** Bounded declaration observations for managed clients. No documents or bodies. */
-export async function workspaceDeclarationEvidence(cwd: string, baseline: WorkspaceBaseline) {
+export async function workspaceDeclarationEvidence(
+  cwd: string,
+  baseline: WorkspaceBaseline,
+  namesOnly = false,
+) {
   if (baseline.failed || canonicalHash({ root: await realpath(cwd) }) !== baseline.root_hash)
     throw Error('Workspace changed');
-  const declarations: { content: string; path: string }[] = [];
-  for (const path of await files(cwd, baseline.revision)) {
-    if (!/\.tsx?$/.test(path)) continue;
+  const declarations: { content: string; path: string; symbol?: string; marker: boolean }[] = [];
+  for (const path of await files(cwd, baseline.revision, true)) {
     const text = await source(cwd, path);
     if (!text || baseline.modified[canonicalHash({ path })] === canonicalHash({ text })) continue;
+    if (!/\.(?:[jt]sx?|[mc]js)$/.test(path)) {
+      declarations.push({
+        path,
+        marker: true,
+        content: 'Local workspace change observed in ' + path + '.',
+      });
+      if (declarations.length >= 8) break;
+      continue;
+    }
     const key = canonicalHash({ path });
     let previous: string[];
     if (Object.hasOwn(baseline.modified, key)) {
@@ -186,12 +245,16 @@ export async function workspaceDeclarationEvidence(cwd: string, baseline: Worksp
         '--no-textconv',
         baseline.revision + ':' + path,
       ]).catch(() => '');
-      previous = exportedDeclarations(original).map((d) => canonicalHash({ d }));
+      previous = exportedDeclarations(path, original).map((d) => d.fingerprint);
     } else previous = [];
     const known = new Set(previous);
-    for (const content of exportedDeclarations(text)) {
-      if (known.has(canonicalHash({ d: content }))) continue;
-      declarations.push({ content, path });
+    for (const item of exportedDeclarations(path, text)) {
+      if (known.has(item.fingerprint)) continue;
+      const marker = namesOnly || !item.signature;
+      const content = marker
+        ? 'Local workspace export ' + item.symbol + ' observed in ' + path + '.'
+        : item.signature!;
+      declarations.push({ content, path, symbol: item.symbol, marker });
       if (declarations.length >= 8) return declarations;
     }
   }

@@ -144,6 +144,16 @@ export async function managedMemoryHook(
   // The checkout may have changed while the developer considered the dialog.
   const current = await managedWorkspace(input.cwd);
   if (current?.repository !== workspace.repository || current.root !== workspace.root) return;
+  const stillBound = async () => {
+    const current = await managedWorkspace(input.cwd);
+    return (
+      current?.root === workspace.root &&
+      current.repository === workspace.repository &&
+      (options.consent
+        ? await options.consent(workspace.repository, identity)
+        : (await workspaceChoice(workspace.repository, identity)) === true)
+    );
+  };
   const register = () => registerWorkspace(call, workspace.repository);
   if (input.session_id === undefined) {
     // Some hosts supply the checkout but no session ID. Never share baselines
@@ -162,6 +172,10 @@ export async function managedMemoryHook(
     hash({ session: input.session_id, root: workspace.root }) + '.baseline',
   );
   if (mode === 'prompt') {
+    // A failed new baseline must not revive a previous turn's file changes.
+    await unlink(statePath).catch((e: NodeJS.ErrnoException) => {
+      if (e.code !== 'ENOENT') throw e;
+    });
     const baseline = await workspaceBaseline(workspace.root, true);
     if (baseline && !baseline.failed) await save(statePath, baseline);
   } else {
@@ -176,19 +190,17 @@ export async function managedMemoryHook(
         workspace.root,
         raw as WorkspaceBaseline,
       );
+      if (!(await stillBound())) return;
       const queued = (await readdir(folder)).filter((name) => name.endsWith('.proposal')).length;
       for (const evidence of declarations.slice(0, Math.max(0, 64 - queued))) {
         try {
           const path = evidence.path;
-          const cue = path.endsWith('.md')
-            ? { kind: 'decision' as const, title: 'Workspace decision' }
+          const cue = evidence.marker
+            ? { kind: 'observation' as const, title: 'Workspace change' }
             : path.endsWith('.tsx')
               ? { kind: 'component_contract' as const, title: 'Workspace component contract' }
               : { kind: 'api_contract' as const, title: 'Workspace API contract' };
-          const symbol = /\b(?:interface|type|enum|function|class)\s+([A-Za-z_$][\w$]*)/.exec(
-            evidence.content,
-          )?.[1];
-          const title = symbol ? `${cue.title}: ${symbol}` : cue.title;
+          const title = evidence.symbol ? cue.title + ': ' + evidence.symbol : cue.title;
           const proposal: Proposal = {
             idempotency_key:
               'managed_' +
@@ -265,6 +277,7 @@ export async function managedMemoryHook(
       continue;
     try {
       await assertSafe(value);
+      if (!(await stillBound())) return;
       const receipt = resultBody(await call('propose_context', { ...value, project }));
       if (
         receipt?.status === 'ok' &&

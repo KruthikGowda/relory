@@ -22,6 +22,7 @@ import {
   linkedWorktreeProjectRoot,
   type WorkspaceExport,
   workspaceBaseline,
+  workspaceDeclarationEvidence,
   workspaceExportEvidence,
 } from './workspace-capture.js';
 import {
@@ -76,6 +77,12 @@ const cachedTaskSchema = z.strictObject({
       root_hash: z.string().regex(/^[0-9a-f]{64}$/),
       revision: z.string().regex(/^(?:[0-9a-f]{40,64})?$/),
       failed: z.boolean().optional(),
+      declaration_hashes: z
+        .record(
+          z.string().regex(/^[0-9a-f]{64}$/),
+          z.array(z.string().regex(/^[0-9a-f]{64}$/)).max(96),
+        )
+        .optional(),
       modified: z.record(z.string().regex(/^[0-9a-f]{64}$/), z.string().regex(/^[0-9a-f]{64}$/)),
     })
     .optional(),
@@ -332,7 +339,9 @@ export async function rememberNativeTask(
   const key = identity(connection, host),
     base = await root(directory),
     path = join(base, `${key}.task.json`);
-  const baseline = automaticCapture ? await workspaceBaseline(host.cwd) : undefined;
+  const baseline = automaticCapture
+    ? await workspaceBaseline(host.cwd, Boolean(confirmedRepository))
+    : undefined;
   if (automaticCapture) await rememberSourceBaseline(host, baseline);
   await withTaskCacheLock(base, async () => {
     const names = await readdir(base);
@@ -899,6 +908,24 @@ export async function finishAutomaticCapture(
   let taskInfo: Awaited<ReturnType<typeof currentTask>> | undefined;
   try {
     taskInfo = await currentTask(connection, host, options.directory);
+    // A previous task must never publish a new checkout after a remote switch or consent reset.
+    const confirmed = taskInfo.task.confirmed_remote;
+    const localWorkspace = async () => {
+      const w = await managedWorkspace(host.cwd);
+      if (
+        !w ||
+        canonicalHash({ repository: w.repository }) !== confirmed ||
+        !(await workspaceChoice(
+          w.repository,
+          workspaceConsentIdentity(connection.url, connection.token),
+        ))
+      )
+        return;
+      return w;
+    };
+    const workspace = confirmed ? await localWorkspace() : undefined;
+    if (confirmed && (!workspace || !taskInfo.task.project_id || !taskInfo.task.automatic_capture))
+      return {};
     // A legacy explicit checkpoint remains valid; never replace already selected facts.
     try {
       await lstat(join(taskInfo.base, `${taskInfo.key}.${taskInfo.task.review_id}.selected.json`));
@@ -927,7 +954,22 @@ export async function finishAutomaticCapture(
         taskInfo.task.project_id,
       );
     phase = 'workspace_capture';
-    const exports = await workspaceExportEvidence(host.cwd, taskInfo.task.workspace);
+    // In a consented organization checkout, publish navigation facts only.
+    // A temporarily unreadable file cannot suppress the normal screened answer.
+    const exports: WorkspaceExport[] = confirmed
+      ? taskInfo.task.workspace
+        ? (
+            await workspaceDeclarationEvidence(host.cwd, taskInfo.task.workspace, true).catch(
+              () => [],
+            )
+          ).map((item) => ({
+            content: item.content,
+            path: item.path,
+            cue: 'observation' as const,
+            ...(item.symbol ? { symbol: item.symbol } : {}),
+          }))
+        : []
+      : await workspaceExportEvidence(host.cwd, taskInfo.task.workspace);
     evidence = [answer, ...exports.map((item) => item.content)].join('\n\n');
     // Interrupted turns can have neither assistant text nor workspace evidence.
     if (!evidence.trim()) return {};
@@ -937,42 +979,27 @@ export async function finishAutomaticCapture(
     captured = automaticAnswerObservations(evidence, exports);
     // The outbox persists the final selection. A retry must never re-derive it
     // against a new checkout, nor may optional evidence prevent a normal save.
-    if (
-      taskInfo.task.confirmed_remote &&
-      taskInfo.task.project_id &&
-      taskInfo.task.automatic_capture &&
-      performance.now() + 350 < deadline
-    ) {
+    if (workspace && performance.now() + 350 < deadline) {
       try {
-        const workspace = await managedWorkspace(host.cwd);
-        if (
-          workspace &&
-          canonicalHash({ repository: workspace.repository }) === taskInfo.task.confirmed_remote &&
-          (await workspaceChoice(
-            workspace.repository,
-            workspaceConsentIdentity(connection.url, connection.token),
-          ))
-        ) {
-          const hints = await optionalRepositoryPaths(
-            workspace,
-            captured.proposals.map((p) => p.content),
-          );
-          if (hints.some((h) => h.length)) {
-            const next = privateCheckpointSchema.parse({
-              review_id: taskInfo.task.review_id,
-              proposals: captured.proposals.map((p, n) => ({
-                ...p,
-                paths: normalizePaths([...p.paths, ...(hints[n] ?? [])]).slice(0, 20),
-              })),
-            });
-            if (
-              next.proposals.every((p, n) =>
-                captured!.proposals[n]!.paths.every((f) => p.paths.includes(f)),
-              )
-            ) {
-              await assertSafe(next);
-              captured = { ...captured, proposals: next.proposals };
-            }
+        const hints = await optionalRepositoryPaths(
+          workspace,
+          captured.proposals.map((p) => p.content),
+        );
+        if (hints.some((h) => h.length)) {
+          const next = privateCheckpointSchema.parse({
+            review_id: taskInfo.task.review_id,
+            proposals: captured.proposals.map((p, n) => ({
+              ...p,
+              paths: normalizePaths([...p.paths, ...(hints[n] ?? [])]).slice(0, 20),
+            })),
+          });
+          if (
+            next.proposals.every((p, n) =>
+              captured!.proposals[n]!.paths.every((f) => p.paths.includes(f)),
+            )
+          ) {
+            await assertSafe(next);
+            captured = { ...captured, proposals: next.proposals };
           }
         }
       } catch {
@@ -1013,6 +1040,7 @@ export async function finishAutomaticCapture(
     phase = 'payload_screen';
     await assertSafeContextHook(payload);
     // Existing outbox fsyncs before HTTP and verifies every returned record/version/hash.
+    if (confirmed && !(await localWorkspace())) return {};
     phase = 'delivery';
     const result = await deliverCheckpoint(
       payload,

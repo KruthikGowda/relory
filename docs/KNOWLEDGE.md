@@ -35,6 +35,18 @@ An approved workspace can add up to eight matching filenames to a new project-on
 
 The matcher reads committed Git objects locally. It checks exact paths, unique filename suffixes, TypeScript and JavaScript declarations and numbered architecture decisions. It skips symlinks, untracked files, generated folders, sensitive paths and ambiguous names. It never fetches code from a peer, executes a build or sends the file inventory to Relory.
 
+### Private GitHub repositories without a server checkout
+
+A contributor who is permitted to share project context can open the repository in a managed client and confirm the exact GitHub owner and repository in the local consent dialog. The client registers the project with Relory. A successful registration binds the local checkout to the project. An operator does not need a clone or a GitHub account to review the Relory project.
+
+On clients with prompt and stop hooks and a session identifier, the developer's confirmation enables automatic capture for that checkout. Each turn compares a local baseline to the changes observed at stop. The file scan emits up to eight scoped observations, with named JavaScript and TypeScript exports or relative paths for other supported source files such as Python, Go, Java, CSS and SQL. Managed clients also support screened TypeScript type contracts. Native clients continue to screen final answers separately. No GitHub provider permission, operator checkout or separate publication command is required. Existing repositories are not bulk scanned for publication.
+
+On eligible captures, the contributor's client can resolve a symbol or filename against its committed checkout and attach project-relative paths. Relory can link these memories and answer authorized queries after the contributor goes offline. It does not contact the contributor to answer queries. A linked handoff may grant temporary read access to project memories under the project's sharing policy.
+
+Check what may be shared before opting in. Project memory can include screened text, declaration signatures and file paths. People who can read these memories may not have GitHub access. This workflow does not send the checkout or a GitHub credential. It cannot discover unreported changes while every authorized client is offline.
+
+For independent background updates, run a repository reader within a boundary authorized by the repository owner. The public GitHub provider cannot read private repositories. Never copy a teammate's personal credentials to the pilot or enable source caching on a host whose operators are not authorized to hold the private repository.
+
 ### Automatic project discovery and refresh
 
 Run the marker worker under a supervisor on the pilot host. Place a JSON file with mode `0600` inside a dedicated `0700` directory. Use the existing operator database configuration. This example permits anonymous public GitHub reads and the host's existing macOS Keychain read access within one GitLab group, including subgroups.

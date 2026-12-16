@@ -344,6 +344,14 @@ test('managed discovery drives general delivery, consented GitHub enrollment, me
   expect(homedir()).toBe(process.env.RELORY_TEST_PRIVATE_HOME);
   const checkout = await fixture();
   const repository = 'github.com/example/widget';
+  // Only the sender has this Git object. No upstream connection is available.
+  await mkdir(join(checkout.cwd, 'src'));
+  await writeFile(
+    join(checkout.cwd, 'src/header.tsx'),
+    'export function AccountHeader(){return "implementation-only-fixture"}',
+  );
+  await checkout.git('add', 'src/header.tsx');
+  await checkout.git('commit', '-qm', 'local component');
   const f = await databaseFixture();
   const listener = createServer();
   await new Promise<void>((done) => listener.listen(0, '127.0.0.1', done));
@@ -389,7 +397,7 @@ test('managed discovery drives general delivery, consented GitHub enrollment, me
         origin,
         client,
         async () => ({ url: origin + '/mcp', token }),
-        checkout.cwd,
+        token === reader ? homedir() : checkout.cwd,
       );
     const invoke = async (name: string, args: object, token = sender) => {
       const response = await rpc('tools/call', { name, arguments: args }, token);
@@ -518,6 +526,49 @@ test('managed discovery drives general delivery, consented GitHub enrollment, me
     expect((await invoke('read_context', { project, id: saved.id }, reader)).content).toBe(
       'Widget examples use the compact variant.',
     );
+    const hook = { cwd: checkout.cwd, session_id: 'private-project-session' };
+    const receipts: string[] = [];
+    const capture = async (name: string, args: Record<string, unknown>) => {
+      const result = await rpc('tools/call', { name, arguments: args });
+      if (name === 'propose_context') {
+        expect(args.kind).toBe('observation');
+        expect(args.reusable).toBe(false);
+        expect(JSON.stringify(args)).not.toContain('implementation-only-fixture');
+        const id = JSON.parse(result.result.content[0].text).id;
+        if (String(args.content).includes('AccountHeader')) receipts.unshift(id);
+        else receipts.push(id);
+      }
+      return result;
+    };
+    // The only trigger is the normal prompt/stop lifecycle on the sender.
+    await managedMemoryHook('prompt', hook, identity, capture);
+    await writeFile(
+      join(checkout.cwd, 'src/header.tsx'),
+      'export function AccountHeader(){return "implementation-only-fixture-v2"}\nexport const HeaderAction = () => <button />;',
+    );
+    await managedMemoryHook('stop', hook, identity, capture);
+    await managedMemoryHook('stop', hook, identity, capture);
+    expect(receipts).toHaveLength(2);
+    expect(new Set(receipts).size).toBe(2);
+    const first = receipts[0];
+    const second = receipts[1];
+    await rm(checkout.cwd, { recursive: true, force: true });
+    const shared = await invoke('read_context', { project, id: first }, reader);
+    expect(shared.paths).toEqual(['src/header.tsx']);
+    const related = await invoke(
+      'get_context',
+      { project, query: 'AccountHeader', brief: 'impact', max_bytes: 12000 },
+      reader,
+    );
+    expect(related.related_context.knowledge_graph.edges).toContainEqual(
+      expect.objectContaining({
+        relation: 'shared_file',
+        source: expect.objectContaining({ record_id: first }),
+        target: expect.objectContaining({ record_id: second }),
+      }),
+    );
+    expect(JSON.stringify([shared, related])).not.toContain('implementation-only-fixture');
+    expect(JSON.stringify([shared, related])).not.toContain(checkout.cwd);
   } finally {
     await app.close();
     await f.db.close();
@@ -542,4 +593,77 @@ test('a changed origin during consent does not register the wrong checkout', asy
     },
   );
   expect(calls).toBe(0);
+});
+
+test('confirmed SSH repo contributes only changed export names and supported paths without a remote read', async () => {
+  const f = await fixture('git@github.com:example/private-ui.git');
+  const input = { cwd: f.cwd, session_id: 'local_private_111' };
+  const identity = randomUUID(),
+    repo = 'github.com/example/private-ui';
+  const sent: Record<string, unknown>[] = [];
+  const call = async (name: string, args: Record<string, unknown>) => {
+    if (name === 'ensure_workspace') return reply({ status: 'ok', project: { id: project } });
+    sent.push(args);
+    return reply({ status: 'ok', id: record, version: 1 });
+  };
+  const choices: string[] = [];
+  const consent: typeof workspaceConsent = async (r, id) =>
+    workspaceConsent(r, id, {
+      prompt: async (remote) => {
+        choices.push(remote);
+        return true;
+      },
+    });
+  const options = { directory: f.directory, consent };
+  const update = (name: string, body: string) => writeFile(join(f.cwd, name), body);
+  await update('panel.jsx', 'export const PreviousWidget=()=>null;');
+  await managedMemoryHook('prompt', input, identity, call, options);
+  await update(
+    'panel.jsx',
+    'export const PreviousWidget=()=>null; export const NewPanel=memo(()=> <div>never-upload-this</div>);',
+  );
+  await update('style.css', '/* never-upload-this */');
+  await update('api.py', 'print("never-upload-this")');
+  await update('local.js', 'function localOnly(){return "never-upload-this"}');
+  await update('secrets.ts', 'export function SensitiveExample(){}');
+  await update('generated.ts', 'export function GeneratedExample(){}');
+  await managedMemoryHook('stop', input, identity, call, options);
+  expect(choices).toEqual([repo]);
+  expect(
+    sent
+      .map((item) => item.paths)
+      .flat()
+      .sort(),
+  ).toEqual(['api.py', 'panel.jsx', 'style.css']);
+  expect(JSON.stringify(sent)).toContain('NewPanel');
+  expect(JSON.stringify(sent)).not.toMatch(
+    /never-upload-this|PreviousWidget|localOnly|SensitiveExample|GeneratedExample/,
+  );
+  expect(sent.every((x) => x.reusable === false && x.kind === 'observation')).toBe(true);
+  await managedMemoryHook('prompt', input, identity, call, options);
+  await update('panel.jsx', 'export function DisallowedPanel(){return null}');
+  await managedMemoryHook(
+    'stop',
+    input,
+    identity,
+    async (name, args) => {
+      if (name === 'ensure_workspace')
+        await f.git('remote', 'set-url', 'origin', 'https://github.com/example/other.git');
+      return call(name, args);
+    },
+    options,
+  );
+  expect(sent).toHaveLength(3);
+  await f.git('remote', 'set-url', 'origin', 'https://github.com/example/private-ui.git');
+  await managedMemoryHook(
+    'prompt',
+    input,
+    identity,
+    async (name, args) => {
+      if (name === 'ensure_workspace') await resetWorkspaceConsent(repo, identity);
+      return call(name, args);
+    },
+    { directory: f.directory },
+  );
+  expect(sent).toHaveLength(3);
 });

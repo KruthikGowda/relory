@@ -1,7 +1,7 @@
 {
   "name": "relory",
   "displayName": "Relory",
-  "version": "0.1.26",
+  "version": "0.1.27",
   "description": "Project-scoped shared context, native task coordination and screened memory checkpoints for Claude Code.",
   "author": {
     "name": "Relory"
