@@ -6,7 +6,8 @@ import { join, resolve } from 'node:path';
 import { assertPrivateDirectory, readPrivateFile } from '../packages/security/src/private-file.js';
 import { assertSafe, normalizePaths } from '../packages/security/src/index.js';
 import { managedWorkspace } from './workspace-remote.js';
-import { workspaceConsent } from './workspace-consent.js';
+import { optionalRepositoryPaths } from './repository-markers.js';
+import { workspaceChoice, workspaceConsent } from './workspace-consent.js';
 import {
   workspaceBaseline,
   workspaceDeclarationEvidence,
@@ -278,4 +279,83 @@ export async function managedMemoryHook(
       break;
     }
   }
+}
+
+// Bind only a successful server registration to the locally consented origin.
+// Never use a project selected by the agent as proof of a checkout binding.
+async function markerFolder(repository: string, identity: string) {
+  const base = join(homedir(), '.relory', 'managed-memory');
+  await directory(base);
+  const folder = join(base, hash({ identity, repository }));
+  await directory(folder);
+  return folder;
+}
+export async function rememberProject(repository: string, identity: string, response: unknown) {
+  const result = resultBody(response);
+  if (
+    result?.status !== 'ok' ||
+    !object(result.project) ||
+    typeof result.project.id !== 'string' ||
+    !uuid.test(result.project.id)
+  )
+    return;
+  if (!(await workspaceChoice(repository, identity))) return;
+  const folder = await markerFolder(repository, identity);
+  await save(join(folder, 'project.json'), { project: result.project.id });
+}
+
+export async function withRepositoryPaths(
+  cwd: string,
+  identity: string,
+  args: Record<string, unknown>,
+) {
+  if (
+    args.kind === 'handoff' ||
+    args.restricted ||
+    args.reusable ||
+    args.record_id ||
+    args.declared_reference ||
+    typeof args.content !== 'string' ||
+    typeof args.idempotency_key !== 'string' ||
+    typeof args.project !== 'string' ||
+    (args.paths !== undefined &&
+      (!Array.isArray(args.paths) || !args.paths.every((p) => typeof p === 'string')))
+  )
+    return args;
+  const workspace = await managedWorkspace(cwd);
+  if (!workspace || !(await workspaceChoice(workspace.repository, identity))) return args;
+  const folder = await markerFolder(workspace.repository, identity);
+  const project = await read(join(folder, 'project.json'), 1024);
+  if (!object(project) || project.project !== args.project) return args;
+  // Bind replay evidence to the original request, without storing any memory text.
+  const key = hash([args.project, args.idempotency_key, args.title, args.content, args.paths]);
+  const pinned = join(folder, key + '.markers');
+  const cached = await read(pinned, 8192).catch(() => undefined);
+  let paths: string[];
+  if (
+    object(cached) &&
+    cached.key === key &&
+    Array.isArray(cached.paths) &&
+    cached.paths.every((p) => typeof p === 'string')
+  )
+    paths = normalizePaths(cached.paths);
+  else {
+    const original = (args.paths ?? []) as string[];
+    const [hints] = await optionalRepositoryPaths(workspace, [
+      String(args.title ?? '') + '\n' + args.content,
+    ]);
+    paths = normalizePaths([
+      ...original,
+      ...(hints ?? [])
+        .filter((p) => !original.includes(p))
+        .slice(0, Math.max(0, 20 - original.length)),
+    ]);
+    if (paths.length > 20) return args;
+    await assertSafe({ paths });
+    await save(pinned, { key, paths });
+  }
+  if (!paths.length) return args;
+  const result = { ...args, paths };
+  await assertSafe(result);
+  return result;
 }

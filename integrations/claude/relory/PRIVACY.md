@@ -23,3 +23,5 @@ Pattern-based screening is incomplete. Queries and observations are scanned loca
 For this pilot, HTTPS passes through ngrok, which terminates TLS. Its provider trust boundary and metadata retention apply; Full Capture must stay disabled. The PostgreSQL service remains on the operator's Mac. The installed helper contains no teammate credential, provider API key, context or project source. The publicly downloadable plugin and catalog contain code, documentation and the approved service URL only.
 
 Disable or uninstall the plugin in Claude to stop its native participation. Revoke the named token through the operator dashboard to stop service access. Local model context already returned to a conversation cannot be erased by server revocation.
+
+After workspace consent, the capture hook checks the local Git commit for unambiguous references in screened memories. Up to eight additional screened repository-relative filenames can accompany each memory. This lookup sends no source excerpts, Git history, absolute paths or file inventory. File links are inferred navigation hints.

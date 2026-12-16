@@ -1,11 +1,11 @@
-# Relory native pilot 0.1.14
+# Relory native pilot 0.1.15
 
 macOS, Node 22+, Codex 0.166+ or Pi 1.4+ with builtin MCP. Use a named teammate token, never the operator/dashboard token.
 
 ## Codex
 
 ```
-codex plugin marketplace add https://relory.example.test/plugins/relory-native-0.1.14.git
+codex plugin marketplace add https://relory.example.test/plugins/relory-native-0.1.15.git
 codex plugin add relory@relory-team-native
 ```
 
@@ -14,7 +14,7 @@ Run Relory plugin setup in Codex. Enter the approved `/mcp` URL and token in the
 ## Pi (including T3)
 
 ```
-pi install https://relory.example.test/plugins/relory-native-0.1.14.git
+pi install https://relory.example.test/plugins/relory-native-0.1.15.git
 ```
 
 Run `/relory-setup` inside Pi once and enter the same URL/token. If Codex setup was completed on the same Mac, both share the Keychain item. Restart Pi/T3. Enable Pi builtin MCP; remove a legacy Relory extension or replacement MCP adapter before enabling the new package. Respect Pi workspace trust. The package does not configure a model provider.

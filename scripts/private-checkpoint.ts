@@ -1,4 +1,9 @@
-import { workspaceConsent, workspaceConsentIdentity } from './workspace-consent.js';
+import { optionalRepositoryPaths } from './repository-markers.js';
+import {
+  workspaceChoice,
+  workspaceConsent,
+  workspaceConsentIdentity,
+} from './workspace-consent.js';
 import { managedWorkspace } from './workspace-remote.js';
 import { mkdir, open, rename, readdir, lstat, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -49,6 +54,10 @@ export const privateCheckpointSchema = privateCheckpointInputSchema;
 const cachedTaskSchema = z.strictObject({
   task_id: uuid,
   project_id: uuid.optional(),
+  confirmed_remote: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   review_id: z.string().regex(/^[0-9a-f]{12}$/),
   created_at: z.number(),
   automatic_capture: z.boolean().default(false),
@@ -310,6 +319,7 @@ export async function rememberNativeTask(
   contextRefs: unknown = [],
   outboxDirectory?: string,
   projectId?: string,
+  confirmedRepository?: string,
 ) {
   if (automaticCapture)
     await initializeCaptureProvenance(host, requiresProvenance || foreignSourceText(prompt));
@@ -341,6 +351,9 @@ export async function rememberNativeTask(
       cachedTaskSchema.parse({
         task_id: taskId,
         ...(projectId ? { project_id: projectId } : {}),
+        ...(confirmedRepository
+          ? { confirmed_remote: canonicalHash({ repository: confirmedRepository }) }
+          : {}),
         review_id: canonicalHash({ task: taskId }).slice(0, 12),
         created_at: Date.now(),
         required_symbols,
@@ -649,6 +662,7 @@ export async function nativePrompt(
       organization
         ? (uuid.safeParse(result.native_capture_project_id).data ?? undefined)
         : (uuid.safeParse(new URL(connection.url).pathname.split('/').at(-1)).data ?? undefined),
+      confirmed && remote ? remote.repository : undefined,
     );
   return output ? { hookSpecificOutput: output, ...notice } : notice;
 }
@@ -921,6 +935,50 @@ export async function finishAutomaticCapture(
     await assertSafe({ content: evidence });
     phase = 'observation_limits';
     captured = automaticAnswerObservations(evidence, exports);
+    // The outbox persists the final selection. A retry must never re-derive it
+    // against a new checkout, nor may optional evidence prevent a normal save.
+    if (
+      taskInfo.task.confirmed_remote &&
+      taskInfo.task.project_id &&
+      taskInfo.task.automatic_capture &&
+      performance.now() + 350 < deadline
+    ) {
+      try {
+        const workspace = await managedWorkspace(host.cwd);
+        if (
+          workspace &&
+          canonicalHash({ repository: workspace.repository }) === taskInfo.task.confirmed_remote &&
+          (await workspaceChoice(
+            workspace.repository,
+            workspaceConsentIdentity(connection.url, connection.token),
+          ))
+        ) {
+          const hints = await optionalRepositoryPaths(
+            workspace,
+            captured.proposals.map((p) => p.content),
+          );
+          if (hints.some((h) => h.length)) {
+            const next = privateCheckpointSchema.parse({
+              review_id: taskInfo.task.review_id,
+              proposals: captured.proposals.map((p, n) => ({
+                ...p,
+                paths: normalizePaths([...p.paths, ...(hints[n] ?? [])]).slice(0, 20),
+              })),
+            });
+            if (
+              next.proposals.every((p, n) =>
+                captured!.proposals[n]!.paths.every((f) => p.paths.includes(f)),
+              )
+            ) {
+              await assertSafe(next);
+              captured = { ...captured, proposals: next.proposals };
+            }
+          }
+        }
+      } catch {
+        /* Repository hints are optional. */
+      }
+    }
     // This path copies all observed evidence, not an agent-selected summary.
     // A primary-answer naming mistake must not discard otherwise useful facts.
     // Explicit selected checkpoints retain their declaration/coverage guards.
@@ -934,7 +992,10 @@ export async function finishAutomaticCapture(
         task_id: taskInfo.task.task_id,
         review_id: taskInfo.task.review_id,
         proposals: captured.proposals,
-        capture_origin: exports.length ? ('native_workspace' as const) : ('native_answer' as const),
+        capture_origin:
+          exports.length || captured.proposals.some((p) => p.paths.length)
+            ? ('native_workspace' as const)
+            : ('native_answer' as const),
         source_hash: captured.source_hash,
         selection_hash: canonicalHash(captured.proposals),
       },

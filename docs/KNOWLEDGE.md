@@ -28,3 +28,30 @@ The shared service indexes file mentions on every saved version, including captu
 Migration 097 rebuilds the derived index for current versions. It briefly locks writes to record versions. Apply it before updating the API. No setup rerun is required for shared retrieval. Existing access, provenance, version and retention checks still apply. The graph stores hashes and returns inferred relationships. Only declared paths become file pointers in compact briefs.
 
 The [reviewed publisher and local vault](CONTEXT_INVENTORY.md#code-pointers-in-reviewed-summaries) are optional. Updating the service does not install a vault reader or authorize publication of private notes.
+
+## Continuous repository checks
+
+An approved workspace can add up to eight matching filenames to a new project-only capture. The native hook checks the same consented remote and project-bound task before signing the checkpoint. The managed client requires a confirmed workspace registration for the selected project. It pins the screened paths for retries. These are navigation hints, with no change to memory authority. A missing checkout, an ambiguous reference or a slow lookup leaves the ordinary capture path available.
+
+The matcher reads committed Git objects locally. It checks exact paths, unique filename suffixes, TypeScript and JavaScript declarations and numbered architecture decisions. It skips symlinks, untracked files, generated folders, sensitive paths and ambiguous names. It never fetches code from a peer, executes a build or sends the file inventory to Relory.
+
+### Shared service coverage
+
+For raw API publishers and older clients, run one operator worker per deployment with an owner-only JSON array in a private directory. Each entry binds an organization and project UUID to an absolute checkout root, a canonical credential-free repository identifier, a local remote-tracking ref and an ISO start time. Review the remote for legacy projects without a registered repository. The worker never uses the repository path supplied in a memory.
+
+```json
+[
+  {
+    "organization": "11111111-1111-4111-8111-111111111111",
+    "project": "22222222-2222-4222-8222-222222222222",
+    "root": "/srv/checkouts/example",
+    "repository": "github.com/example/portal",
+    "ref": "refs/remotes/origin/main",
+    "since": "2026-01-01T00:00:00.000Z"
+  }
+]
+```
+
+Use the existing operator database configuration. Preview the first batch with `node --import tsx scripts/repository-marker-worker.ts /private/bindings.json --preview`. Run under supervision with `--watch` to check new eligible versions every 15 seconds. Each pass handles up to 16 per binding and drains a backlog in successive passes. A restart rechecks the configured interval without duplicating keys. Keep the configured remote-tracking ref current through the repository's ordinary fetch process. The worker reads the locally available commit and never initiates a network fetch. Stop the worker to pause enrichment. Normal capture remains available.
+
+Optional reviewed rules have a repository-relative `file`, an exact Git `blob` ID and two or more `terms` that must all occur in the same memory. A changed blob invalidates the rule. The worker inserts only matching graph hashes within the existing per-version limit. It skips restricted, expired, withdrawn, source-linked and handoff records. It never edits existing text, declared paths, retention, permissions or review state.

@@ -1,3 +1,7 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { realpath, mkdir } from 'node:fs/promises';
+import { workspaceConsent, workspaceConsentIdentity } from '../scripts/workspace-consent.js';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { mkdtemp, rm, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -635,4 +639,59 @@ test('only exact workspace spans carry paths and the full evidence hash stays st
   expect(() => automaticAnswerObservations(evidence, [...meta].reverse())).toThrow(
     'coverage mismatch',
   );
+});
+
+test('a consented native capture retains its answer and adds project-bound Git evidence only', async () => {
+  const t = await begin('claude');
+  const cwd = await realpath(await mkdtemp(join(dir, 'checkout-')));
+  const git = async (...args: string[]) =>
+    promisify(execFile)(
+      'git',
+      [
+        '-c',
+        'user.name=Fixture',
+        '-c',
+        'user.email=fixture@example.invalid',
+        '-c',
+        'core.hooksPath=/dev/null',
+        ...args,
+      ],
+      { cwd },
+    );
+  await git('init', '-q');
+  await git('remote', 'add', 'origin', 'https://github.com/example/ledger.git');
+  await mkdir(join(cwd, 'src'));
+  await writeFile(
+    join(cwd, 'src', 'receipt.ts'),
+    'export function calculateLedgerReceipt(){return 123;}',
+  );
+  await git('add', '.');
+  await git('commit', '-qm', 'fixture');
+  const native = { ...t.native, cwd };
+  const repository = 'github.com/example/ledger';
+  await workspaceConsent(
+    repository,
+    workspaceConsentIdentity(t.connection.url, t.connection.token),
+    { prompt: async () => true },
+  );
+  await rememberNativeTask(
+    t.connection,
+    native,
+    t.id,
+    t.options.directory,
+    'Review the ledger.',
+    true,
+    false,
+    [],
+    undefined,
+    a.projectId,
+    repository,
+  );
+  const text = 'Use calculateLedgerReceipt for a stable result.';
+  expect(await finishAutomaticCapture(t.connection, native, text, t.options)).toEqual({});
+  const saved = await f.owner.query(
+    'SELECT content,paths FROM app.record_versions WHERE organization_id=$1 AND content=$2',
+    [f.org, text],
+  );
+  expect(saved.rows).toEqual([{ content: text, paths: ['src/receipt.ts'] }]);
 });

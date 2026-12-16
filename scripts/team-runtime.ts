@@ -89,6 +89,7 @@ export async function teamMcp(
   if (!['initialize', 'ping', 'tools/list', 'tools/call'].includes(input.method ?? ''))
     return fail('Unsupported Relory operation.');
   try {
+    let proposalTools: Awaited<ReturnType<typeof workspaceTools>> | undefined;
     if (input.method === 'tools/call' && input.params?.name === 'propose_context') {
       const args = input.params.arguments as Record<string, unknown> | undefined;
       if (
@@ -101,7 +102,8 @@ export async function teamMcp(
         args.reusable === true
       )
         return fail('Select an authorized project and submit screened, project-only context.');
-      await (await workspaceTools(origin)).assertSafe(args);
+      proposalTools = await workspaceTools(origin);
+      await proposalTools.assertSafe(args);
     }
     if (input.method === 'tools/call' && input.params?.name === 'ensure_workspace') {
       const tools = await workspaceTools(origin).catch(() => undefined);
@@ -122,6 +124,18 @@ export async function teamMcp(
     }
     const endpoint = new URL('/mcp', origin).href;
     const connection = await connect([endpoint]);
+    if (proposalTools?.withRepositoryPaths && input.params) {
+      // A verified scanner may predate repository hints. Screening above remains mandatory.
+      const args = input.params.arguments as Record<string, unknown>;
+      const enriched = await proposalTools
+        .withRepositoryPaths(
+          workspaceCwd,
+          proposalTools.workspaceConsentIdentity(endpoint, connection.token),
+          args,
+        )
+        .catch(() => args);
+      input = { ...input, params: { ...input.params, arguments: enriched } };
+    }
     if (input.method === 'tools/call' && input.params?.name === 'ensure_workspace') {
       const args = input.params.arguments as { repository: string };
       const { managedWorkspace, workspaceConsentIdentity, workspaceChoice } =
@@ -201,6 +215,17 @@ export async function teamMcp(
       chunks.push(chunk);
     }
     const result = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (workspaceRegistration) {
+      const args = input.params!.arguments as { repository: string };
+      const tools = await workspaceTools(origin);
+      await tools
+        .rememberProject(
+          args.repository,
+          tools.workspaceConsentIdentity(endpoint, connection.token),
+          result,
+        )
+        .catch(() => {});
+    }
     if (input.method === 'tools/list' && Array.isArray(result.result?.tools))
       result.result.tools = result.result.tools
         .filter((tool: { name: string }) => managedTools.has(tool.name))
