@@ -145,9 +145,30 @@ export async function discoverMemorySources(
     .map((file) => ({ source: join(group.source, file.name) }));
 }
 
+// A summary is the publication boundary. Never mine the private source for
+// additional metadata. Only promote standalone, repository-relative filenames.
+export function reviewedMemoryPaths(summary: string): string[] {
+  const paths = new Set<string>();
+  for (const token of summary.split(/\s+/)) {
+    const path = token.replace(/[.,;]$/, '').replace(/^`([^`]+)`$/, '$1');
+    if (
+      path.length <= 256 &&
+      /^(?:[\w-][\w.-]*\/){1,16}[\w-][\w.-]*\.(?:[jt]sx?|md|css|scss|py|go|java|vue|sql)$/.test(
+        path,
+      ) &&
+      !/(?:^|\/)(?:secrets?|credentials?|node_modules|vendor|dist)(?:[./]|$)/i.test(path)
+    )
+      paths.add(path);
+    if (paths.size === 8) break;
+  }
+  return [...paths].sort();
+}
+
 export function memoryApproval(entry: MemorySyncEntry, source: string) {
   const { approval_sha256: _approval, ...reviewed } = entry;
-  return digest(JSON.stringify([reviewed, digest(source)]));
+  const paths = reviewedMemoryPaths(reviewed.summary);
+  // Older approvals for plain text stay valid. Newly promoted paths need review.
+  return digest(JSON.stringify([reviewed, digest(source), ...(paths.length ? [paths] : [])]));
 }
 
 export async function checkMemoryReviews(
@@ -170,6 +191,18 @@ export async function checkMemoryReviews(
   return { pending, reviewed: candidates.length - pending.length };
 }
 
+export function sameMemoryPayload(
+  current: { title: string; content: string; paths?: readonly string[] },
+  proposal: { title: string; content: string; paths?: readonly string[] },
+) {
+  return (
+    current.title === proposal.title &&
+    current.content === proposal.content &&
+    JSON.stringify([...(current.paths ?? [])].sort()) ===
+      JSON.stringify([...(proposal.paths ?? [])].sort())
+  );
+}
+
 // The 21-day refresh only exists to renew short-lived observations. A retained
 // observation needs no refresh, even if a reviewed source changed around it.
 export function matchesRetainedObservation(
@@ -180,16 +213,16 @@ export function matchesRetainedObservation(
     version: number;
     title: string;
     content: string;
+    paths?: readonly string[];
     expires_at: string;
   },
-  proposal: { title: string; content: string },
+  proposal: { title: string; content: string; paths?: readonly string[] },
 ) {
   return (
     current.id === previous.record_id &&
     current.provider_project_id === previous.project_id &&
     current.version === previous.version &&
-    current.title === proposal.title &&
-    current.content === proposal.content &&
+    sameMemoryPayload(current, proposal) &&
     Date.parse(current.expires_at) === Date.parse('9999-12-31T00:00:00Z')
   );
 }
@@ -217,6 +250,7 @@ export async function prepareMemorySync(
       ...(previous ? { record_id: previous.record_id, expected_version: previous.version } : {}),
       kind: 'observation',
       title: entry.title,
+      paths: reviewedMemoryPaths(entry.summary),
       content:
         'Reviewed project observation from ' +
         entry.harness +

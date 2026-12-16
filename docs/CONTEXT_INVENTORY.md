@@ -35,3 +35,9 @@ The daily publisher checks source and summary approval before considering a refr
 An operator can opt the publisher into managed renewal independently of interactive agents. Use only the publisher's existing, project-scoped connection with read and publish permissions. Confirm its identity and endpoint, store and verify it with `storeNativeConnection` under `com.relory.project-memory.v1`, then atomically replace the owner-only credential file with a reference containing only `{"storage":"publisher-keychain","mcp_url":"https://pilot.example.test/mcp"}` using the approved origin. The administrator must authorize renewal separately as described in [Setup](SETUP.md#managed-renewal-and-recovery).
 
 Every scheduled publish checks for rotation during the final seven days of validity. A staged Keychain item lets the next run recover after an interrupted rotation. The vault reader never initiates rotation. An unavailable publisher item stops the sync. Interactive agent credentials stay separate. The 90-day authorization deadline still applies.
+
+### Code pointers in reviewed summaries
+
+The local publisher extracts up to eight distinct repository-relative filenames from the approved summary. Include standalone paths and exact code symbols after checking their definitions at a known revision. The approval fingerprint covers the paths. Private source text cannot add path metadata, and readback checks the title, text and path set. Summaries with newly extracted paths require fresh approval.
+
+Obsidian compares full filenames across sentence punctuation. A shared directory alone cannot link unrelated notes. Existing project boundaries and visibility rules still apply.

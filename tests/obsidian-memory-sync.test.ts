@@ -470,3 +470,32 @@ test('old deadlines are not extended offline and expired notes can be authorized
     await f.done();
   }
 });
+
+test('vault links use the same file across punctuation and ignore shared folder names', async () => {
+  const f = await fixture();
+  try {
+    const peer = { ...candidate, id: randomUUID() };
+    const unrelated = { ...candidate, id: randomUUID() };
+    const files = new Map<string, string>([
+      [candidate.id, 'Check apps/shared-workspace/dataService/client.ts.'],
+      [peer.id, 'Read `apps/shared-workspace/dataService/client.ts` next.'],
+      [unrelated.id, 'Compare apps/shared-workspace/dataService/other.ts.'],
+    ]);
+    const outcome = await projectCache(
+      f.vault,
+      f.state,
+      [project],
+      [candidate, peer, unrelated],
+      async (item) => ({ ...body, id: item.id, content: files.get(item.id) }),
+      now,
+    );
+    expect(outcome.links).toBe(2);
+    const note = await readFile(f.imported, 'utf8');
+    expect(note).toContain(peer.id);
+    expect(note).not.toContain(unrelated.id);
+    expect(note).toContain('shared path `apps/shared-workspace/dataservice/client.ts`');
+    expect(note).not.toContain('symbol `shared-workspace`');
+  } finally {
+    await f.done();
+  }
+});

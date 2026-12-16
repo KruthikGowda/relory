@@ -212,3 +212,41 @@ test('onboarding and maintenance browse live records without a lexical hit, feed
     await t.close();
   }
 });
+
+test('older agents get automatic file links without publishing path metadata or sharing across scopes', async () => {
+  const t = await setup();
+  try {
+    const a = await t.publish('Cobalt seed', 'Trace [source](./src/refundService/charge.ts:33:2).');
+    const b = await t.publish('Matching file', 'See ("src/refundService/charge.ts"):');
+    const sibling = await t.publish('Separate code', 'See src/refundService/other.ts.');
+    const hidden = await t.publish('Private', 'See src/refundService/charge.ts.', {
+      restricted: true,
+    });
+    const foreign = await t.publish(
+      'Other project',
+      'See src/refundService/charge.ts.',
+      {},
+      t.other,
+    );
+    const got = await t.brief('impact', 'Cobalt');
+    expect(got.related_context.knowledge_graph.edges).toEqual([
+      expect.objectContaining({
+        source: expect.objectContaining({ record_id: a }),
+        target: expect.objectContaining({ record_id: b }),
+        signal: 'path',
+        relation: 'shared_file',
+        hops: 1,
+        cross_project: false,
+      }),
+    ]);
+    for (const id of [sibling, hidden, foreign]) expect(JSON.stringify(got)).not.toContain(id);
+    expect((await t.call(t.reader, 'read_context', { id: a })).json().paths).toEqual([]);
+    const compact = await t.brief('compact', 'Cobalt');
+    for (const group of compact.related_context.knowledge_brief.groups) {
+      expect(group.files).toBeUndefined();
+      expect(group.symbols ?? []).not.toContain('refundService');
+    }
+  } finally {
+    await t.close();
+  }
+});

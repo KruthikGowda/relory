@@ -20,3 +20,11 @@ Use `feedback_context` for a result whose usefulness you actually assessed. Supp
 Use `brief: "compact"` for a scoped starting point. Each group carries the original record, project and version citations. Read the cited version with `read_context` when an extract is incomplete, a detail could change the answer, or the task involves a contract. Recheck current versions before acting. A file, symbol or ticket is a search hint. Consult the local checkout for exact definitions and check the revision before comparing behavior. Missing evidence and unresolved contradictions must remain visible as gaps. Never use a guessed reconstruction as a verified source.
 
 Compaction happens on each authorized read. The service groups exact matches and retains citations to each match. It does not replace stored text with generated claims. Keep follow-up captures limited to new evidence, decisions, caveats and explicit replacements. Project visibility and source checks still apply on every lookup. The graph stores each 128-bit marker in 16 bytes. Its hexadecimal lookup interface is unchanged.
+
+## Automatic file links
+
+The shared service indexes file mentions on every saved version, including captures from older clients that omit file metadata. Quoted paths, inline code, sentence punctuation and locations such as `src/billing/charge.ts:28:4` can match the same file. An exact file match can link two visible memories in the same project. Directory names inside paths do not count as independent symbols. URLs, home paths, traversal, generated directories and credential paths are excluded from inferred file markers.
+
+Migration 097 rebuilds the derived index for current versions. It briefly locks writes to record versions. Apply it before updating the API. No setup rerun is required for shared retrieval. Existing access, provenance, version and retention checks still apply. The graph stores hashes and returns inferred relationships. Only declared paths become file pointers in compact briefs.
+
+The [reviewed publisher and local vault](CONTEXT_INVENTORY.md#code-pointers-in-reviewed-summaries) are optional. Updating the service does not install a vault reader or authorize publication of private notes.

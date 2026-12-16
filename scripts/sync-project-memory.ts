@@ -23,6 +23,7 @@ import {
   memorySyncReportSchema,
   prepareMemorySync,
   readMemorySource,
+  sameMemoryPayload,
   type MemorySyncRow,
 } from './project-memory-sync.js';
 
@@ -43,6 +44,7 @@ const publishedRecord = z.object({ id: uuid, version: z.number().int().positive(
 const loadedRecord = publishedRecord.extend({
   provider_project_id: uuid,
   kind: z.literal('observation'),
+  paths: z.array(z.string()).max(20),
   provenance: z.literal('agent_proposal'),
   title: z.string(),
   content: z.string(),
@@ -197,7 +199,7 @@ async function run() {
             (current.version !== previous.version &&
               !(
                 current.version === previous.version + 1 &&
-                current.content === prepared.proposal.content
+                sameMemoryPayload(current, prepared.proposal)
               ))
           )
             continue;
@@ -209,7 +211,7 @@ async function run() {
         if (
           read.id !== response.id ||
           read.version !== response.version ||
-          read.content !== prepared.proposal.content
+          !sameMemoryPayload(read, prepared.proposal)
         )
           continue;
         const receipt = {

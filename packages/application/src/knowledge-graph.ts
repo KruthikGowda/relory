@@ -68,13 +68,35 @@ function unique(values: Iterable<string>, limit = MAX_IDENTIFIERS): string[] {
 function pathValue(value: string): string {
   return normalized(value).replace(/^\.\//, '').replace(/\\/g, '/').replace(/\/+/g, '/');
 }
+// Keep inferred paths separate from declared file pointers. A directory name
+// inside a filename must never become an independent ticket or symbol.
 function pathCandidates(text: string): string[] {
-  const matches =
-    text.match(/(?:^|[\s"'(])((?:\.?\.?\/)?[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+)/g) ?? [];
-  return matches
-    .map((value) => value.replace(/^[\s"'(]/, ''))
-    .filter((value) => !value.startsWith('//') && !value.includes('://'))
-    .map(pathValue);
+  const paths: string[] = [];
+  for (const token of text.split(/\s+/)) {
+    if (!token.includes('/') || token.length > 300) continue;
+    const path = token
+      .replace(/^[`"'([<]+|[`"')\]>,;.:]+$/g, '')
+      .replace(/:\d{1,8}(?::\d{1,8})?$/, '')
+      .replace(/^\.\//, '');
+    if (
+      path.length <= 256 &&
+      /^(?:[\w-][\w.-]*\/){1,16}[\w-][\w.-]*\.(?:[jt]sx?|md|json|css|scss|py|go|java|vue|sql)$/i.test(
+        path,
+      ) &&
+      !/(?:^|\/)(?:secrets?|credentials?|node_modules|vendor|dist)(?:[./]|$)/i.test(path)
+    )
+      paths.push(pathValue(path));
+  }
+  return paths;
+}
+function splitLinkLabels(text: string): string {
+  return text.replace(/\[([^\][\s]{1,180})\]\(([^()\s]{1,256})\)/g, '$1 $2');
+}
+export function withoutPathTokens(text: string): string {
+  return splitLinkLabels(text)
+    .split(/\s+/)
+    .filter((token) => !token.includes('/'))
+    .join(' ');
 }
 function technicalTokens(text: string): string[] {
   const ignored = new Set([
@@ -147,9 +169,10 @@ export function extractKnowledgeGraphIdentifiers(input: {
       return ' ';
     },
   );
-  const extractedPaths = pathCandidates(words);
-  const tickets = words.match(/\b[A-Za-z][A-Za-z0-9]{1,15}-\d+\b|(?:^|\s)#\d+\b/g) ?? [];
-  const groups = identifierGroups(words);
+  const extractedPaths = pathCandidates(splitLinkLabels(words));
+  const prose = withoutPathTokens(words);
+  const tickets = prose.match(/\b[A-Za-z][A-Za-z0-9]{1,15}-\d+\b|(?:^|\s)#\d+\b/g) ?? [];
+  const groups = identifierGroups(prose);
   const references = input.declared_reference ?? {};
   const repositories = [references.repository_ref, references.branch].filter(
     (value): value is string => Boolean(value),

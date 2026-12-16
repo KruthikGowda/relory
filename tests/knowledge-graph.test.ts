@@ -108,3 +108,13 @@ describe('authorized knowledge graph matching', () => {
     expect(graph.truncated).toBe(true);
   });
 });
+
+it('handles quoted source locations and excludes path fragments from symbols', () => {
+  const signals = extractKnowledgeGraphIdentifiers({
+    content:
+      'Read `./src/cartService/index.ts:24:8`, "src/cartService/index.ts". Check runCheckout. [QA-1234](src/cartService/index.ts:28) (`src/cartService/index.ts`): Skip ../bad/file.ts https://example.test/src/f.ts /tmp/private.ts src/secrets.md dist/index.ts src/path.ts?x node_modules/repo/main.ts src/QA-123/other.ts.',
+  });
+  expect(signals.paths).toEqual(['src/cartservice/index.ts', 'src/qa-123/other.ts']);
+  expect(signals.identifiers).toEqual(['runcheckout', 'qa-1234']);
+  expect(signals.tickets).toEqual(['qa-1234']);
+});

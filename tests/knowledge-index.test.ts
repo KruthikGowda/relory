@@ -61,6 +61,23 @@ describe('persistent knowledge index migration', () => {
           .map((entity_hash) => ({ paths: ['src/checkout/api.ts'], entity_hash })),
       );
     }
+    await f.owner.query('SELECT app.populate_knowledge_index_for_version($1,$2,$3,1,$4,$5,$6)', [
+      f.org,
+      f.project,
+      recordId,
+      'Paths',
+      'Read src/cartService/file.ts:24:8 and "src/cartService/file.ts". Ignore https://example.test/other.ts ../dir/file.ts /tmp/private.ts dist/app.ts docs/secrets.md src/a.ts?query node_modules/unused/file.ts',
+      [],
+    ]);
+    const derived = await f.owner.query(
+      "SELECT entity_kind,replace(entity_hash::text,'-','') marker FROM app.knowledge_index_edges WHERE record_id=$1",
+      [recordId],
+    );
+    expect(derived.rows).toEqual([{ entity_kind: 'path', marker: md5('src/cartservice/file.ts') }]);
+    await f.owner.query(
+      'SELECT app.populate_knowledge_index_for_version(organization_id,project_id,record_id,version,title,content,paths) FROM app.record_versions WHERE record_id=$1',
+      [recordId],
+    );
     const storage = await f.owner.query(
       'SELECT DISTINCT pg_column_size(entity_hash) AS bytes FROM app.knowledge_index_edges WHERE record_id=$1',
       [recordId],

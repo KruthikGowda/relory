@@ -1,3 +1,4 @@
+import { withoutPathTokens } from './knowledge-graph.js';
 import type { KnowledgeBriefCitation, KnowledgeBriefRecord } from './knowledge-brief.js';
 import { normalizePaths } from '../../security/src/index.js';
 
@@ -47,7 +48,7 @@ function pointers(record: KnowledgeBriefRecord) {
       return false;
     }
   });
-  const source = record.title + '\n' + record.content;
+  const source = withoutPathTokens(record.title + '\n' + record.content);
   const symbols = [
     ...new Set(
       (source.match(/\b[A-Za-z_][A-Za-z0-9_]{2,95}\b/g) ?? []).filter((s) =>
